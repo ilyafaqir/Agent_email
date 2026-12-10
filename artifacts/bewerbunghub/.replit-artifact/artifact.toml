@@ -1,0 +1,27 @@
+kind = "web"
+previewPath = "/"
+title = "BewerbungHub"
+description = "Plateforme Python/Flask de gestion et d'envoi de candidatures multi-clients avec Gmail SMTP, PDF et listes TXT."
+version = "1.0.0"
+id = "artifacts/bewerbunghub"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 19828
+
+[services.development]
+run = "uv run --project /home/runner/workspace python /home/runner/workspace/application/app.py"
+
+[services.production]
+
+[services.production.run]
+args = [ "uv", "run", "python", "application/app.py" ]
+
+[services.production.run.env]
+PORT = "19828"
+
+[services.env]
+PORT = "19828"
+BASE_PATH = "/"

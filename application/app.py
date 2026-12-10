@@ -50,7 +50,7 @@ def ensure_env_file():
             f"PORT=5000\n"
         )
         env_path.write_text(content, encoding="utf-8")
-    load_dotenv(env_path, override=True)
+    load_dotenv(env_path, override=False)
 
 
 def create_app(test_config=None):
@@ -58,6 +58,11 @@ def create_app(test_config=None):
 
     app = Flask(__name__)
     app.config.from_object(Config)
+
+    # Permettre les cookies de session dans l'iframe HTTPS de prévisualisation Replit
+    if os.environ.get("REPLIT_DEV_DOMAIN") or os.environ.get("REPLIT_DOMAINS"):
+        app.config["SESSION_COOKIE_SAMESITE"] = "None"
+        app.config["SESSION_COOKIE_SECURE"] = True
 
     # Recharger les variables d'environnement fraîchement chargées
     app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", app.config["SECRET_KEY"])
