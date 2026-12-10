@@ -21,7 +21,7 @@
   </div>
 {% endif %}
 
-<!-- Assistant de création de campagne en 5 étapes -->
+<!-- Assistant de création de campagne -->
 <div class="card mb-4">
   <div class="card-header bg-white fw-semibold">
     <i class="bi bi-rocket-takeoff me-2 text-primary"></i>Créer et lancer une campagne
@@ -193,7 +193,7 @@
               <strong class="small">Objet :</strong>
               <span id="prevSubject" class="fw-semibold">—</span>
             </div>
-            <div class="email-preview-box bg-white" id="prevBody">Chargement de la prévisualisation...</div>
+            <div class="email-preview-box bg-white p-2 border rounded" id="prevBody">Chargement de la prévisualisation...</div>
           </div>
 
           <div class="form-check mb-3">
@@ -212,15 +212,18 @@
   </div>
 </div>
 
-<!-- Étape 5 : Suivi des campagnes en cours et passées -->
+<!-- Suivi des campagnes (En cours / En pause toujours en tête + Pagination) -->
 <div class="card">
-  <div class="card-header bg-white fw-semibold">
-    <i class="bi bi-activity me-2 text-primary"></i>Suivi des campagnes
+  <div class="card-header bg-white fw-semibold d-flex justify-content-between align-items-center">
+    <span><i class="bi bi-activity me-2 text-primary"></i>Suivi des campagnes</span>
+    <a href="{{ url_for('campaigns.history') }}" class="btn btn-sm btn-outline-secondary">
+      Historique complet
+    </a>
   </div>
   <div class="card-body p-0">
     {% if campaigns %}
       <div class="table-responsive">
-        <table class="table table-hover mb-0">
+        <table class="table table-hover align-middle mb-0">
           <thead>
             <tr>
               <th>Campagne</th>
@@ -236,77 +239,139 @@
               {% set done = camp.sent_count + camp.failed_count %}
               {% set pct = ((done / camp.total_recipients) * 100)|round|int if camp.total_recipients > 0 else 0 %}
               <tr data-campaign-row="{{ camp.id }}" data-campaign-status="{{ camp.status }}">
-                <td class="fw-semibold">{{ camp.name }}</td>
-                <td>{{ camp.client.full_name }}</td>
-                <td style="min-width: 180px;">
+                <td class="fw-medium">{{ camp.name }}</td>
+                <td>{{ camp.client.full_name if camp.client else '—' }}</td>
+                <td style="min-width: 200px;">
                   <div class="small mb-1">
-                    <span class="text-success fw-semibold camp-sent">{{ camp.sent_count }}</span> envoyés ·
-                    <span class="text-danger camp-failed">{{ camp.failed_count }}</span> échecs /
-                    <span class="camp-total">{{ camp.total_recipients }}</span>
+                    <span class="text-primary fw-semibold js-sent-count">{{ camp.sent_count }}</span> envoyés ·
+                    <span class="text-danger js-failed-count">{{ camp.failed_count }}</span> échecs /
+                    <span class="js-total-count">{{ camp.total_recipients }}</span>
                   </div>
                   <div class="progress" style="height: 6px;">
-                    <div class="progress-bar camp-bar" style="width: {{ pct }}%;"></div>
+                    <div
+                      class="progress-bar js-progress-bar {% if camp.status not in ['running', 'paused'] %}bg-secondary{% endif %}"
+                      role="progressbar"
+                      style="width: {{ pct }}%;"
+                      aria-valuenow="{{ pct }}"
+                      aria-valuemin="0"
+                      aria-valuemax="100"
+                    ></div>
                   </div>
                 </td>
-                <td class="camp-badge-cell">
+                <td class="js-status-badge">
                   {% if camp.status == 'running' %}
-                    <span class="badge text-bg-primary">En cours</span>
+                    <span class="badge bg-primary">En cours</span>
                   {% elif camp.status == 'paused' %}
-                    <span class="badge text-bg-warning">En pause</span>
-                  {% elif camp.status == 'completed' %}
-                    <span class="badge text-bg-success">Terminée</span>
+                    <span class="badge bg-warning text-dark">En pause</span>
                   {% elif camp.status == 'stopped' %}
-                    <span class="badge text-bg-secondary">Arrêtée</span>
+                    <span class="badge bg-secondary">Arrêtée</span>
+                  {% elif camp.status == 'completed' %}
+                    <span class="badge bg-success">Terminée</span>
                   {% else %}
-                    <span class="badge text-bg-danger">{{ camp.status }}</span>
+                    <span class="badge bg-secondary">{{ camp.status }}</span>
                   {% endif %}
                 </td>
-                <td class="small text-muted">{{ camp.created_at.strftime('%d/%m/%Y %H:%M') }}</td>
+                <td class="small text-muted">
+                  {{ camp.created_at.strftime('%d/%m/%Y %H:%M') if camp.created_at else '—' }}
+                </td>
                 <td class="text-end">
-                  {% if camp.status == 'running' %}
-                    <form method="post" action="{{ url_for('campaigns.control_campaign', campaign_id=camp.id, action='pause') }}" class="d-inline">
-                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
-                      <button type="submit" class="btn btn-outline-warning btn-sm">Pause</button>
-                    </form>
-                    <form method="post" action="{{ url_for('campaigns.control_campaign', campaign_id=camp.id, action='stop') }}" class="d-inline">
-                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
-                      <button type="submit" class="btn btn-outline-danger btn-sm">Arrêter</button>
-                    </form>
-                  {% elif camp.status == 'paused' %}
-                    <form method="post" action="{{ url_for('campaigns.control_campaign', campaign_id=camp.id, action='resume') }}" class="d-inline">
-                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
-                      <button type="submit" class="btn btn-outline-success btn-sm">Reprendre</button>
-                    </form>
-                    <form method="post" action="{{ url_for('campaigns.control_campaign', campaign_id=camp.id, action='stop') }}" class="d-inline">
-                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
-                      <button type="submit" class="btn btn-outline-danger btn-sm">Arrêter</button>
-                    </form>
-                  {% else %}
-                    <a href="{{ url_for('campaigns.history', campaign_id=camp.id) }}" class="btn btn-outline-secondary btn-sm">
-                      Voir l'historique
-                    </a>
-                  {% endif %}
+                  <div class="d-inline-flex gap-1">
+                    {% if camp.status == 'running' %}
+                      <form method="post" action="{{ url_for('campaigns.control_campaign', campaign_id=camp.id, action='pause') }}" class="d-inline">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                        <button type="submit" class="btn btn-sm btn-outline-warning">Pause</button>
+                      </form>
+                      <form method="post" action="{{ url_for('campaigns.control_campaign', campaign_id=camp.id, action='stop') }}" class="d-inline">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                        <button type="submit" class="btn btn-sm btn-outline-danger">Arrêter</button>
+                      </form>
+                    {% elif camp.status == 'paused' %}
+                      <form method="post" action="{{ url_for('campaigns.control_campaign', campaign_id=camp.id, action='resume') }}" class="d-inline">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                        <button type="submit" class="btn btn-sm btn-outline-success">Reprendre</button>
+                      </form>
+                      <form method="post" action="{{ url_for('campaigns.control_campaign', campaign_id=camp.id, action='stop') }}" class="d-inline">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                        <button type="submit" class="btn btn-sm btn-outline-danger">Arrêter</button>
+                      </form>
+                    {% else %}
+                      <a href="{{ url_for('campaigns.history', campaign_id=camp.id) }}" class="btn btn-sm btn-outline-secondary">
+                        Voir l'historique
+                      </a>
+                      <form
+                        method="post"
+                        action="{{ url_for('campaigns.delete_campaign', campaign_id=camp.id) }}"
+                        class="d-inline"
+                        onsubmit="return confirm('Supprimer cette campagne de la liste ?');"
+                      >
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                        <button type="submit" class="btn btn-sm btn-outline-danger">Supprimer</button>
+                      </form>
+                    {% endif %}
+                  </div>
                 </td>
               </tr>
             {% endfor %}
           </tbody>
         </table>
       </div>
+
+      {% if pagination and pagination.pages > 1 %}
+        <div class="card-footer bg-white d-flex flex-wrap justify-content-between align-items-center gap-2 py-2">
+          <div class="small text-muted">
+            Page <strong>{{ pagination.page }}</strong> sur <strong>{{ pagination.pages }}</strong>
+            ({{ pagination.total }} campagnes au total)
+          </div>
+          <nav aria-label="Pagination des campagnes">
+            <ul class="pagination pagination-sm mb-0">
+              <li class="page-item {% if not pagination.has_prev %}disabled{% endif %}">
+                <a
+                  class="page-link"
+                  href="{{ url_for('campaigns.list_campaigns', page=pagination.prev_num) if pagination.has_prev else '#' }}"
+                >
+                  Précédent
+                </a>
+              </li>
+
+              {% for p in pagination.iter_pages(left_edge=1, right_edge=1, left_current=1, right_current=2) %}
+                {% if p %}
+                  <li class="page-item {% if p == pagination.page %}active{% endif %}">
+                    <a class="page-link" href="{{ url_for('campaigns.list_campaigns', page=p) }}">{{ p }}</a>
+                  </li>
+                {% else %}
+                  <li class="page-item disabled"><span class="page-link">…</span></li>
+                {% endif %}
+              {% endfor %}
+
+              <li class="page-item {% if not pagination.has_next %}disabled{% endif %}">
+                <a
+                  class="page-link"
+                  href="{{ url_for('campaigns.list_campaigns', page=pagination.next_num) if pagination.has_next else '#' }}"
+                >
+                  Suivant
+                </a>
+              </li>
+            </ul>
+          </nav>
+        </div>
+      {% endif %}
     {% else %}
-      <div class="p-4 text-center text-muted small">Aucune campagne créée pour le moment.</div>
+      <div class="p-3 text-muted small mb-0">
+        Aucune campagne enregistrée pour le moment.
+      </div>
     {% endif %}
   </div>
 </div>
 
-<!-- Modal Envoi individuel -->
-<div class="modal fade" id="singleSendModal" tabindex="-1">
+<!-- Modale Envoi Individuel -->
+<div class="modal fade" id="singleSendModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-lg">
     <div class="modal-content">
       <form method="post" action="{{ url_for('campaigns.send_single_application') }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
         <div class="modal-header">
-          <h5 class="modal-title">Envoyer une candidature individuelle</h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+          <h5 class="modal-title"><i class="bi bi-send me-2 text-primary"></i>Envoi individuel</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
         </div>
         <div class="modal-body">
           <div class="row g-3">
@@ -314,77 +379,49 @@
               <label class="form-label">Client expéditeur *</label>
               <select name="client_id" id="singleClientSelect" class="form-select" required>
                 {% for c in clients %}
-                  <option value="{{ c.id }}" {% if loop.first %}selected{% endif %}>{{ c.full_name }}</option>
+                  <option value="{{ c.id }}">{{ c.full_name }}</option>
                 {% endfor %}
               </select>
             </div>
             <div class="col-md-6">
-              <label class="form-label">Destinataire (depuis vos fichiers TXT) *</label>
-              <select id="singleRecipientSelect" class="form-select mb-1">
-                <option value="">-- Choisir un email importé --</option>
-              </select>
-              <input
-                type="email"
-                name="recipient_email"
-                id="singleRecipientEmail"
-                class="form-control form-control-sm"
-                placeholder="Ou saisir une adresse manuellement..."
-                required
-              />
+              <label class="form-label">Email du destinataire *</label>
+              <input type="email" name="recipient_email" class="form-control" required placeholder="bewerbung@entreprise.de" />
             </div>
-            <div class="col-md-6">
+            <div class="col-md-4">
               <label class="form-label">Entreprise</label>
-              <input type="text" name="company_name" id="singleCompanyName" class="form-control" />
+              <input type="text" name="company_name" class="form-control" placeholder="Ex : Klinikum Darmstadt" />
             </div>
-            <div class="col-md-6">
-              <label class="form-label">Poste ({% raw %}{{job_title}}{% endraw %})</label>
-              <input type="text" name="job_title" class="form-control" />
+            <div class="col-md-4">
+              <label class="form-label">Recruteur</label>
+              <input type="text" name="recruiter_name" class="form-control" placeholder="Ex : Frau Müller" />
             </div>
-            <div class="col-12">
-              <div class="alert alert-success py-2 px-3 small d-flex justify-content-between align-items-center mb-0">
-                <span>
-                  <i class="bi bi-check-circle me-1"></i>
-                  Objet et message chargés automatiquement depuis le profil du client.
-                </span>
-                <button
-                  type="button"
-                  class="btn btn-outline-secondary btn-sm"
-                  data-bs-toggle="collapse"
-                  data-bs-target="#singleCustomMessageCollapse"
-                >
-                  Modifier (facultatif)
-                </button>
-              </div>
-            </div>
-            <div class="col-12 collapse" id="singleCustomMessageCollapse">
-              <div class="border rounded p-2 bg-light">
-                <div class="mb-2">
-                  <label class="form-label small">Objet</label>
-                  <input type="text" name="subject" id="singleSubject" class="form-control form-control-sm" />
-                </div>
-                <div class="mb-2">
-                  <label class="form-label small">Corps du message</label>
-                  <textarea name="body" id="singleBody" rows="4" class="form-control form-control-sm"></textarea>
-                </div>
-                <div>
-                  <label class="form-label small">Signature</label>
-                  <textarea name="signature" id="singleSignature" rows="2" class="form-control form-control-sm"></textarea>
-                </div>
-              </div>
+            <div class="col-md-4">
+              <label class="form-label">Poste</label>
+              <input type="text" name="job_title" class="form-control" placeholder="Ex : Pflegefachkraft" />
             </div>
             <div class="col-12">
-              <label class="form-label">Documents PDF à joindre</label>
+              <label class="form-label">Objet (laisser vide pour utiliser celui du client)</label>
+              <input type="text" name="subject" id="singleSubject" class="form-control" />
+            </div>
+            <div class="col-12">
+              <label class="form-label">Message (laisser vide pour utiliser celui du client)</label>
+              <textarea name="body" id="singleBody" rows="4" class="form-control"></textarea>
+            </div>
+            <div class="col-12">
+              <label class="form-label">Signature (laisser vide pour utiliser celle du client)</label>
+              <textarea name="signature" id="singleSignature" rows="2" class="form-control"></textarea>
+            </div>
+            <div class="col-12">
+              <label class="form-label">Pièces jointes PDF</label>
               <div id="singleDocsList" class="border rounded p-2 bg-light small text-muted">
-                Chargement des PDF...
+                Chargement des documents...
               </div>
             </div>
           </div>
         </div>
         <div class="modal-footer">
-          <button type="button" class="btn btn-light" data-bs-dismiss="modal">Annuler</button>
-          <button type="submit" class="btn btn-primary">
-            <i class="bi bi-send me-1"></i> Envoyer maintenant
-          </button>
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Annuler</button>
+          <button type="submit" class="btn btn-primary">Envoyer maintenant</button>
         </div>
       </form>
     </div>
@@ -394,86 +431,92 @@
 
 {% block scripts %}
 <script>
-(function () {
+document.addEventListener("DOMContentLoaded", function () {
   const clientSelect = document.getElementById("campClientSelect");
   const gmailStatus = document.getElementById("campGmailStatus");
   const listSelect = document.getElementById("campListSelect");
-  const noListAlert = document.getElementById("campNoListAlert");
   const includeContacted = document.getElementById("campIncludeContacted");
+  const noListAlert = document.getElementById("campNoListAlert");
   const recipientsWrapper = document.getElementById("campRecipientsWrapper");
   const recipientsList = document.getElementById("campRecipientsList");
   const selectedCountEl = document.getElementById("campSelectedCount");
-  const templateSelect = document.getElementById("campTemplateSelect");
-  const docsList = document.getElementById("campDocsList");
+  const selectAllBtn = document.getElementById("campSelectAllBtn");
+  const deselectAllBtn = document.getElementById("campDeselectAllBtn");
 
+  const templateSelect = document.getElementById("campTemplateSelect");
+  const languageSelect = document.getElementById("campLanguage");
   const subjectInput = document.getElementById("campSubject");
   const bodyInput = document.getElementById("campBody");
-  const sigInput = document.getElementById("campSignature");
-  const langSelect = document.getElementById("campLanguage");
+  const signatureInput = document.getElementById("campSignature");
   const jobTitleInput = document.getElementById("campJobTitle");
+  const docsList = document.getElementById("campDocsList");
+
+  const prevSender = document.getElementById("prevSender");
+  const prevCount = document.getElementById("prevCount");
+  const prevDocs = document.getElementById("prevDocs");
+  const prevSubject = document.getElementById("prevSubject");
+  const prevBody = document.getElementById("prevBody");
+  const refreshPreviewBtn = document.getElementById("campRefreshPreviewBtn");
 
   let currentClientData = null;
 
   function updateSelectedCount() {
+    if (!recipientsList) return;
     const checked = recipientsList.querySelectorAll('input[name="recipient_ids"]:checked').length;
-    selectedCountEl.textContent = checked;
-    updatePreview();
+    if (selectedCountEl) selectedCountEl.textContent = checked;
+    if (prevCount) prevCount.textContent = checked;
   }
 
   function updatePreview() {
-    const senderEl = document.getElementById("prevSender");
-    const countEl = document.getElementById("prevCount");
-    const docsEl = document.getElementById("prevDocs");
-    const subjEl = document.getElementById("prevSubject");
-    const bodyEl = document.getElementById("prevBody");
-
     if (!currentClientData) return;
-    senderEl.textContent = currentClientData.gmail.address || "Non configuré";
+    if (prevSender) {
+      prevSender.textContent = currentClientData.gmail.address || "Non configuré";
+    }
+    updateSelectedCount();
 
-    const checkedRecips = recipientsList.querySelectorAll('input[name="recipient_ids"]:checked');
-    countEl.textContent = checkedRecips.length;
+    const checkedDocs = Array.from(
+      docsList.querySelectorAll('input[name="document_ids"]:checked')
+    ).map((el) => el.dataset.filename);
+    if (prevDocs) {
+      prevDocs.textContent = checkedDocs.length ? checkedDocs.join(", ") : "Aucune";
+    }
 
-    const checkedDocs = Array.from(docsList.querySelectorAll('input[name="document_ids"]:checked')).map(
-      (cb) => cb.getAttribute("data-filename")
-    );
-    docsEl.textContent = checkedDocs.length ? checkedDocs.join(", ") : "Aucune";
+    const jobTitle = (jobTitleInput && jobTitleInput.value.trim()) || "Poste";
+    const clientName = currentClientData.client.full_name || "";
 
-    const firstRecip = checkedRecips[0];
-    const ctx = {
-      client_name: currentClientData.client.full_name,
-      company_name: firstRecip ? firstRecip.getAttribute("data-company") || "Entreprise Exemple" : "Entreprise Exemple",
-      recruiter_name: "",
-      job_title: jobTitleInput.value || "Pflegefachkraft",
-      recipient_email: firstRecip ? firstRecip.getAttribute("data-email") : "bewerbung@firma.de",
-    };
+    function replaceVars(text) {
+      return (text || "")
+        .replace(/\{\{\s*client_name\s*\}\}/g, clientName)
+        .replace(/\{\{\s*job_title\s*\}\}/g, jobTitle)
+        .replace(/\{\{\s*company_name\s*\}\}/g, "Entreprise Exemple")
+        .replace(/\{\{\s*recruiter_name\s*\}\}/g, "");
+    }
 
-    const rawSubj = subjectInput.value || currentClientData.client.default_subject || "";
-    const rawBody = bodyInput.value || currentClientData.client.default_body || "";
-    const rawSig = sigInput.value || currentClientData.client.default_signature || "";
+    const subj = replaceVars(subjectInput.value);
+    const body = replaceVars(bodyInput.value);
+    const sig = replaceVars(signatureInput.value);
 
-    subjEl.textContent = renderEmailVariables(rawSubj, ctx) || "—";
-    const renderedBody = renderEmailVariables(rawBody, ctx);
-    const renderedSig = renderEmailVariables(rawSig, ctx);
-    bodyEl.textContent = renderedSig
-      ? renderedBody.trimEnd() + "\n\n" + renderedSig.trim()
-      : renderedBody || "Aucun message configuré pour ce client.";
+    if (prevSubject) prevSubject.textContent = subj || "—";
+    if (prevBody) {
+      prevBody.textContent = sig ? `${body}\n\n${sig}` : (body || "—");
+    }
   }
 
-  async function loadRecipients() {
-    const listId = listSelect.value;
+  async function loadRecipients(listId) {
     if (!listId) {
       recipientsWrapper.classList.add("d-none");
       recipientsList.innerHTML = "";
       updateSelectedCount();
       return;
     }
-    const inc = includeContacted.checked ? "1" : "0";
-    const resp = await fetch(`/ajax/email-lists/${listId}/recipients?include_contacted=${inc}`);
-    const data = await resp.json();
+    const inc = includeContacted && includeContacted.checked ? "1" : "0";
+    const res = await fetch(`/ajax/email-lists/${listId}/recipients?include_contacted=${inc}`);
+    if (!res.ok) return;
+    const data = await res.json();
 
     recipientsWrapper.classList.remove("d-none");
     if (!data.recipients.length) {
-      recipientsList.innerHTML = '<div class="small text-muted">Aucune adresse disponible dans cette liste.</div>';
+      recipientsList.innerHTML = '<div class="text-muted small">Aucun destinataire disponible dans cette liste.</div>';
       updateSelectedCount();
       return;
     }
@@ -481,240 +524,214 @@
     recipientsList.innerHTML = data.recipients
       .map(
         (r) => `
-      <div class="form-check form-check-sm">
-        <input class="form-check-input" type="checkbox" name="recipient_ids" value="${r.id}"
-          id="recip_${r.id}" data-email="${r.email}" data-company="${r.company_name}"
-          ${r.is_selected ? "checked" : ""}>
-        <label class="form-check-label small" for="recip_${r.id}">
-          ${r.email} ${r.company_name ? `<span class="text-muted">(${r.company_name})</span>` : ""}
-          ${r.status === "contacted" ? '<span class="badge text-bg-info ms-1">Déjà contacté</span>' : ""}
-        </label>
-      </div>`
+        <div class="form-check small mb-1">
+          <input
+            class="form-check-input camp-recipient-cb"
+            type="checkbox"
+            name="recipient_ids"
+            value="${r.id}"
+            id="rec_${r.id}"
+            ${r.is_selected ? "checked" : ""}
+          />
+          <label class="form-check-label" for="rec_${r.id}">
+            <strong>${r.email}</strong>
+            ${r.company_name ? `<span class="text-muted">(${r.company_name})</span>` : ""}
+            ${r.status === "contacted" ? '<span class="badge bg-secondary ms-1">Déjà contacté</span>' : ""}
+          </label>
+        </div>`
       )
       .join("");
 
-    recipientsList.querySelectorAll('input[name="recipient_ids"]').forEach((cb) => {
-      cb.addEventListener("change", updateSelectedCount);
+    recipientsList.querySelectorAll(".camp-recipient-cb").forEach((cb) => {
+      cb.addEventListener("change", updatePreview);
     });
-    updateSelectedCount();
+    updatePreview();
   }
 
-  async function loadClientCampaignData(clientId) {
-    if (!clientId) {
-      currentClientData = null;
-      return;
-    }
-    const resp = await fetch(`/ajax/clients/${clientId}/campaign-data`);
-    const data = await resp.json();
+  async function loadClientData(clientId) {
+    if (!clientId) return;
+    const res = await fetch(`/ajax/clients/${clientId}/campaign-data`);
+    if (!res.ok) return;
+    const data = await res.json();
     currentClientData = data;
 
-    // Gmail status
     if (data.gmail.configured) {
-      gmailStatus.innerHTML = `<span class="badge text-bg-success me-1">Gmail prêt</span> ${data.gmail.address}`;
+      gmailStatus.innerHTML = `<span class="badge bg-success me-1">Gmail prêt</span> <strong>${data.gmail.address}</strong>`;
     } else {
-      gmailStatus.innerHTML = `<span class="badge text-bg-danger me-1">Gmail non configuré</span> Veuillez configurer Gmail dans le profil du client.`;
+      gmailStatus.innerHTML = `<span class="badge bg-danger me-1">Gmail non configuré</span> Veuillez configurer Gmail dans la fiche client.`;
     }
 
-    // Listes TXT importées : sélectionner automatiquement la première liste
-    listSelect.disabled = false;
     if (data.lists.length) {
       noListAlert.classList.add("d-none");
+      listSelect.disabled = false;
       listSelect.innerHTML = data.lists
         .map(
-          (l, idx) =>
-            `<option value="${l.id}" ${idx === 0 ? "selected" : ""}>${l.name} (${l.valid_count} restantes, ${l.contacted_count} contactées)</option>`
+          (l) =>
+            `<option value="${l.id}">${l.name} (${l.valid_count} restantes, ${l.contacted_count} contactées)</option>`
         )
         .join("");
+      await loadRecipients(listSelect.value);
     } else {
       noListAlert.classList.remove("d-none");
-      listSelect.innerHTML = '<option value="">-- Aucune liste TXT importée --</option>';
+      listSelect.disabled = true;
+      listSelect.innerHTML = '<option value="">-- Aucune liste disponible --</option>';
+      recipientsWrapper.classList.add("d-none");
+      recipientsList.innerHTML = "";
     }
 
-    // Modèles
     templateSelect.disabled = false;
     templateSelect.innerHTML =
       '<option value="">-- Message enregistré du client --</option>' +
-      data.templates
-        .map((t) => `<option value="${t.id}">${t.name} (${t.language.toUpperCase()})</option>`)
-        .join("");
+      data.templates.map((t) => `<option value="${t.id}">${t.name}</option>`).join("");
 
-    // Préremplir automatiquement avec l'objet, le corps et la signature du client
     subjectInput.value = data.client.default_subject || "";
     bodyInput.value = data.client.default_body || "";
-    sigInput.value = data.client.default_signature || "";
-    langSelect.value = data.client.default_language || "de";
+    signatureInput.value = data.client.default_signature || "";
+    if (data.client.default_language) {
+      languageSelect.value = data.client.default_language;
+    }
 
-    // Documents PDF
     if (data.documents.length) {
       docsList.innerHTML = data.documents
         .map(
           (d) => `
-        <div class="form-check">
-          <input class="form-check-input" type="checkbox" name="document_ids" value="${d.id}"
-            id="campDoc_${d.id}" data-filename="${d.filename}" ${d.is_default ? "checked" : ""}>
-          <label class="form-check-label small" for="campDoc_${d.id}">
-            ${d.filename} <span class="text-muted">(${d.category}, ${d.page_count} p.)</span>
-          </label>
-        </div>`
+          <div class="form-check form-check-inline">
+            <input
+              class="form-check-input camp-doc-cb"
+              type="checkbox"
+              name="document_ids"
+              value="${d.id}"
+              data-filename="${d.filename}"
+              id="doc_${d.id}"
+              ${d.is_default ? "checked" : ""}
+            />
+            <label class="form-check-label" for="doc_${d.id}">${d.filename}</label>
+          </div>`
         )
         .join("");
-      docsList.querySelectorAll('input[name="document_ids"]').forEach((cb) => {
+      docsList.querySelectorAll(".camp-doc-cb").forEach((cb) => {
         cb.addEventListener("change", updatePreview);
       });
     } else {
-      docsList.innerHTML = '<span class="text-muted">Aucun PDF importé pour ce client.</span>';
+      docsList.innerHTML = '<span class="text-muted">Aucun document PDF enregistré pour ce client.</span>';
     }
 
-    // Charger immédiatement les destinataires de la liste sélectionnée
-    await loadRecipients();
     updatePreview();
   }
 
   if (clientSelect) {
-    clientSelect.addEventListener("change", function () {
-      loadClientCampaignData(clientSelect.value);
-    });
-    // Chargement automatique dès l'ouverture de la page
-    if (clientSelect.value) {
-      loadClientCampaignData(clientSelect.value);
-    }
+    clientSelect.addEventListener("change", () => loadClientData(clientSelect.value));
+    loadClientData(clientSelect.value);
   }
 
-  if (listSelect) listSelect.addEventListener("change", loadRecipients);
-  if (includeContacted) includeContacted.addEventListener("change", loadRecipients);
+  if (listSelect) {
+    listSelect.addEventListener("change", () => loadRecipients(listSelect.value));
+  }
+
+  if (includeContacted) {
+    includeContacted.addEventListener("change", () => loadRecipients(listSelect.value));
+  }
+
+  if (selectAllBtn) {
+    selectAllBtn.addEventListener("click", () => {
+      recipientsList.querySelectorAll(".camp-recipient-cb").forEach((cb) => (cb.checked = true));
+      updatePreview();
+    });
+  }
+
+  if (deselectAllBtn) {
+    deselectAllBtn.addEventListener("click", () => {
+      recipientsList.querySelectorAll(".camp-recipient-cb").forEach((cb) => (cb.checked = false));
+      updatePreview();
+    });
+  }
 
   if (templateSelect) {
-    templateSelect.addEventListener("change", function () {
+    templateSelect.addEventListener("change", () => {
       if (!currentClientData) return;
-      if (!templateSelect.value) {
+      const tplId = parseInt(templateSelect.value, 10);
+      if (!tplId) {
         subjectInput.value = currentClientData.client.default_subject || "";
         bodyInput.value = currentClientData.client.default_body || "";
-        sigInput.value = currentClientData.client.default_signature || "";
-        langSelect.value = currentClientData.client.default_language || "de";
-        updatePreview();
-        return;
-      }
-      const tpl = currentClientData.templates.find(
-        (t) => String(t.id) === String(templateSelect.value)
-      );
-      if (tpl) {
-        subjectInput.value = tpl.subject;
-        bodyInput.value = tpl.body;
-        sigInput.value = tpl.signature;
-        langSelect.value = tpl.language;
-        if (tpl.default_document_ids && tpl.default_document_ids.length) {
-          docsList.querySelectorAll('input[name="document_ids"]').forEach((cb) => {
-            cb.checked = tpl.default_document_ids.includes(parseInt(cb.value, 10));
-          });
+        signatureInput.value = currentClientData.client.default_signature || "";
+      } else {
+        const tpl = currentClientData.templates.find((t) => t.id === tplId);
+        if (tpl) {
+          subjectInput.value = tpl.subject || "";
+          bodyInput.value = tpl.body || "";
+          signatureInput.value = tpl.signature || "";
+          if (tpl.language) languageSelect.value = tpl.language;
         }
-        updatePreview();
       }
+      updatePreview();
     });
   }
 
-  document.getElementById("campSelectAllBtn")?.addEventListener("click", function () {
-    recipientsList.querySelectorAll('input[name="recipient_ids"]').forEach((cb) => (cb.checked = true));
-    updateSelectedCount();
+  if (refreshPreviewBtn) {
+    refreshPreviewBtn.addEventListener("click", updatePreview);
+  }
+  [subjectInput, bodyInput, signatureInput, jobTitleInput].forEach((el) => {
+    if (el) el.addEventListener("input", updatePreview);
   });
-  document.getElementById("campDeselectAllBtn")?.addEventListener("click", function () {
-    recipientsList.querySelectorAll('input[name="recipient_ids"]').forEach((cb) => (cb.checked = false));
-    updateSelectedCount();
-  });
-  document.getElementById("campRefreshPreviewBtn")?.addEventListener("click", updatePreview);
-  [subjectInput, bodyInput, sigInput, jobTitleInput].forEach((el) =>
-    el?.addEventListener("input", updatePreview)
-  );
 
-  // Modal envoi individuel : charger les emails TXT importés, les PDF et le message du client
   const singleClientSelect = document.getElementById("singleClientSelect");
-  const singleRecipientSelect = document.getElementById("singleRecipientSelect");
-  const singleRecipientEmail = document.getElementById("singleRecipientEmail");
-  const singleCompanyName = document.getElementById("singleCompanyName");
-
-  async function loadSingleClientData(id) {
-    const singleDocs = document.getElementById("singleDocsList");
-    if (!id) return;
-    const resp = await fetch(`/ajax/clients/${id}/campaign-data`);
-    const data = await resp.json();
-
-    document.getElementById("singleSubject").value = data.client.default_subject || "";
-    document.getElementById("singleBody").value = data.client.default_body || "";
-    document.getElementById("singleSignature").value = data.client.default_signature || "";
-
-    // Remplir le sélecteur d'emails importés depuis les fichiers TXT
-    if (data.imported_emails && data.imported_emails.length) {
-      singleRecipientSelect.innerHTML =
-        '<option value="">-- Choisir parmi ' + data.imported_emails.length + ' email(s) importé(s) --</option>' +
-        data.imported_emails
-          .map(
-            (e) =>
-              `<option value="${e.email}" data-company="${e.company_name}">${e.email}${e.company_name ? " (" + e.company_name + ")" : ""}</option>`
-          )
-          .join("");
-    } else {
-      singleRecipientSelect.innerHTML = '<option value="">-- Aucun email importé pour ce client --</option>';
-    }
-
+  const singleDocsList = document.getElementById("singleDocsList");
+  async function loadSingleClientDocs(clientId) {
+    if (!clientId || !singleDocsList) return;
+    const res = await fetch(`/ajax/clients/${clientId}/campaign-data`);
+    if (!res.ok) return;
+    const data = await res.json();
     if (data.documents.length) {
-      singleDocs.innerHTML = data.documents
+      singleDocsList.innerHTML = data.documents
         .map(
           (d) => `
-        <div class="form-check">
-          <input class="form-check-input" type="checkbox" name="document_ids" value="${d.id}"
-            id="sDoc_${d.id}" ${d.is_default ? "checked" : ""}>
-          <label class="form-check-label small" for="sDoc_${d.id}">${d.filename} (${d.category})</label>
-        </div>`
+          <div class="form-check form-check-inline">
+            <input class="form-check-input" type="checkbox" name="document_ids" value="${d.id}" id="sdoc_${d.id}" ${d.is_default ? "checked" : ""} />
+            <label class="form-check-label" for="sdoc_${d.id}">${d.filename}</label>
+          </div>`
         )
         .join("");
     } else {
-      singleDocs.innerHTML = '<span class="text-muted">Aucun PDF pour ce client.</span>';
+      singleDocsList.innerHTML = '<span class="text-muted">Aucun document PDF disponible.</span>';
     }
   }
-
   if (singleClientSelect) {
-    singleClientSelect.addEventListener("change", function () {
-      loadSingleClientData(singleClientSelect.value);
-    });
-    if (singleClientSelect.value) {
-      loadSingleClientData(singleClientSelect.value);
-    }
+    singleClientSelect.addEventListener("change", () => loadSingleClientDocs(singleClientSelect.value));
+    loadSingleClientDocs(singleClientSelect.value);
   }
 
-  if (singleRecipientSelect) {
-    singleRecipientSelect.addEventListener("change", function () {
-      const opt = singleRecipientSelect.options[singleRecipientSelect.selectedIndex];
-      if (opt && opt.value) {
-        singleRecipientEmail.value = opt.value;
-        singleCompanyName.value = opt.getAttribute("data-company") || "";
-      }
-    });
-  }
+  function pollActiveCampaigns() {
+    const activeRows = document.querySelectorAll('tr[data-campaign-row][data-campaign-status="running"]');
+    activeRows.forEach(async (row) => {
+      const campId = row.dataset.campaignRow;
+      try {
+        const res = await fetch(`/ajax/campaigns/${campId}/status`);
+        if (!res.ok) return;
+        const st = await res.json();
+        const sentEl = row.querySelector(".js-sent-count");
+        const failedEl = row.querySelector(".js-failed-count");
+        const totalEl = row.querySelector(".js-total-count");
+        const barEl = row.querySelector(".js-progress-bar");
 
-  // Rafraîchissement automatique des campagnes actives
-  const activeRows = document.querySelectorAll('tr[data-campaign-status="running"]');
-  if (activeRows.length) {
-    setInterval(async function () {
-      let stillRunning = false;
-      for (const row of activeRows) {
-        const id = row.getAttribute("data-campaign-row");
-        const resp = await fetch(`/ajax/campaigns/${id}/status`);
-        const st = await resp.json();
-        row.querySelector(".camp-sent").textContent = st.sent_count;
-        row.querySelector(".camp-failed").textContent = st.failed_count;
-        row.querySelector(".camp-total").textContent = st.total_recipients;
-        const pct = st.total_recipients
-          ? Math.round(((st.sent_count + st.failed_count) / st.total_recipients) * 100)
-          : 0;
-        row.querySelector(".camp-bar").style.width = pct + "%";
-        if (st.status === "running") {
-          stillRunning = true;
-        } else {
+        if (sentEl) sentEl.textContent = st.sent_count;
+        if (failedEl) failedEl.textContent = st.failed_count;
+        if (totalEl) totalEl.textContent = st.total_recipients;
+        if (barEl && st.total_recipients > 0) {
+          const pct = Math.round(((st.sent_count + st.failed_count) / st.total_recipients) * 100);
+          barEl.style.width = `${pct}%`;
+          barEl.setAttribute("aria-valuenow", pct);
+        }
+
+        if (st.status !== "running" && st.status !== "paused") {
           window.location.reload();
         }
-      }
-      if (!stillRunning) window.location.reload();
-    }, 3000);
+      } catch (e) {}
+    });
   }
-})();
+
+  if (document.querySelector('tr[data-campaign-row][data-campaign-status="running"]')) {
+    setInterval(pollActiveCampaigns, 4000);
+  }
+});
 </script>
 {% endblock %}

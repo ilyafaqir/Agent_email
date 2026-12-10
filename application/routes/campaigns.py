@@ -11,6 +11,7 @@ from flask import (
     request,
     url_for,
 )
+from sqlalchemy import case
 
 from models import (
     Application,
@@ -102,7 +103,6 @@ def create_template():
         flash("Le nom, l'objet et le corps du modèle sont obligatoires.", "danger")
         return redirect(url_for("campaigns.list_templates", client_id=client.id))
 
-    # Valider que les documents appartiennent bien à ce client
     valid_doc_ids = [
         str(d.id)
         for d in ClientDocument.query.filter(
@@ -171,11 +171,25 @@ def delete_template(template_id):
 @login_required
 def list_campaigns():
     clients = Client.query.order_by(Client.first_name.asc(), Client.last_name.asc()).all()
-    campaigns = Campaign.query.order_by(Campaign.created_at.desc()).all()
+
+    page = request.args.get("page", 1, type=int)
+    per_page = 10
+
+    # Toujours afficher les campagnes en cours / en pause en haut, puis les autres par date décroissante
+    active_priority = case(
+        (Campaign.status.in_(["running", "paused"]), 0),
+        else_=1,
+    )
+    pagination = (
+        Campaign.query.order_by(active_priority.asc(), Campaign.created_at.desc())
+        .paginate(page=page, per_page=per_page, error_out=False)
+    )
+
     return render_template(
         "campaigns.html",
         clients=clients,
-        campaigns=campaigns,
+        campaigns=pagination.items,
+        pagination=pagination,
         languages=SUPPORTED_LANGUAGES,
         default_delay=current_app.config["DEFAULT_DELAY_SECONDS"],
         default_limit=current_app.config["DEFAULT_SEND_LIMIT"],
@@ -336,7 +350,11 @@ def start_campaign():
         return redirect(url_for("campaigns.list_campaigns"))
 
     client = db.get_or_404(Client, client_id)
-    if not client.email_setting or not client.email_setting.gmail_address or not client.email_setting.encrypted_app_password:
+    if (
+        not client.email_setting
+        or not client.email_setting.gmail_address
+        or not client.email_setting.encrypted_app_password
+    ):
         flash("Ce client ne dispose pas d'une configuration Gmail complète.", "danger")
         return redirect(url_for("campaigns.list_campaigns"))
 
@@ -347,7 +365,6 @@ def start_campaign():
         flash("Veuillez sélectionner au moins un destinataire.", "warning")
         return redirect(url_for("campaigns.list_campaigns"))
 
-    # Utiliser automatiquement les valeurs enregistrées du modèle ou du profil client si non saisies
     if template_id:
         tpl = db.session.get(EmailTemplate, template_id)
         if tpl and tpl.client_id == client.id:
@@ -380,7 +397,8 @@ def start_campaign():
         client_id=client.id,
         list_id=list_id,
         template_id=template_id,
-        name=name or f"Campagne {client.full_name} ({utc_now().strftime('%d/%m %H:%M')})",
+        name=name
+        or f"Campagne {client.full_name} ({utc_now().strftime('%d/%m %H:%M')})",
         subject=subject,
         body=body,
         signature=signature,
@@ -419,7 +437,11 @@ def send_single_application():
     doc_ids = [int(x) for x in request.form.getlist("document_ids") if x.isdigit()]
 
     client = db.get_or_404(Client, client_id)
-    if not client.email_setting or not client.email_setting.gmail_address or not client.email_setting.encrypted_app_password:
+    if (
+        not client.email_setting
+        or not client.email_setting.gmail_address
+        or not client.email_setting.encrypted_app_password
+    ):
         flash("Configuration Gmail manquante pour ce client.", "danger")
         return redirect(url_for("campaigns.list_campaigns"))
 
@@ -526,6 +548,23 @@ def control_campaign(campaign_id, action):
         flash("Campagne arrêtée.", "warning")
     else:
         abort(400)
+    return redirect(url_for("campaigns.list_campaigns"))
+
+
+@campaigns_bp.route("/campaigns/<int:campaign_id>/delete", methods=["POST"])
+@login_required
+def delete_campaign(campaign_id):
+    campaign = db.get_or_404(Campaign, campaign_id)
+    if campaign.status == "running":
+        flash("Arrêtez d'abord la campagne avant de la supprimer.", "warning")
+        return redirect(url_for("campaigns.list_campaigns"))
+
+    Application.query.filter_by(campaign_id=campaign.id).update(
+        {"campaign_id": None}
+    )
+    db.session.delete(campaign)
+    db.session.commit()
+    flash(f"Campagne « {campaign.name} » supprimée.", "info")
     return redirect(url_for("campaigns.list_campaigns"))
 
 
