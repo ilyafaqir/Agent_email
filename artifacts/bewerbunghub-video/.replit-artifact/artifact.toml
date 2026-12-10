@@ -1,0 +1,29 @@
+kind = "video"
+videoAspectRatio = "16:9"
+previewPath = "/bewerbunghub-video/"
+title = "BewerbungHub — Vidéo animée"
+description = "Vidéo animée présentant la plateforme BewerbungHub de gestion et d'envoi de candidatures multi-clients."
+version = "1.0.0"
+id = "artifacts/bewerbunghub-video"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/bewerbunghub-video/" ]
+localPort = 24491
+
+[services.development]
+run = "pnpm --filter @workspace/bewerbunghub-video run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/bewerbunghub-video", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/bewerbunghub-video/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "24491"
+BASE_PATH = "/bewerbunghub-video/"

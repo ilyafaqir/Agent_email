@@ -1,0 +1,9 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "IMP4Gg2TzLNa_DgTwA4ht"
+uri = "file://artifacts/bewerbunghub-video/public/audio/bg_music.mp3"
+type = "audio"
+title = "background music"
+description = "Generated music: Minimal modern electronic instrumental scoring a product film about an email campaign tool. Plucky marimba-like synth arpeggio, tight kick and clap, warm bass, 116 BPM, confident and…"
