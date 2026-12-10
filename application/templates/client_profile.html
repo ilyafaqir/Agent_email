@@ -1,0 +1,193 @@
+{% extends "base.html" %}
+{% block title %}Profil — {{ client.full_name }}{% endblock %}
+{% block page_title %}Profil client : {{ client.full_name }}{% endblock %}
+
+{% block topbar_actions %}
+  <a href="{{ url_for('clients.list_clients') }}" class="btn btn-outline-secondary btn-sm">
+    <i class="bi bi-arrow-left me-1"></i> Retour
+  </a>
+  <a href="{{ url_for('documents.list_documents', client_id=client.id) }}" class="btn btn-outline-primary btn-sm">
+    <i class="bi bi-file-earmark-pdf me-1"></i> Documents ({{ client.documents|length }})
+  </a>
+  <a href="{{ url_for('email_lists.list_email_lists', client_id=client.id) }}" class="btn btn-outline-primary btn-sm">
+    <i class="bi bi-list-ul me-1"></i> Listes ({{ client.email_lists|length }})
+  </a>
+  <a href="{{ url_for('campaigns.list_templates', client_id=client.id) }}" class="btn btn-outline-primary btn-sm">
+    <i class="bi bi-envelope-paper me-1"></i> Modèles ({{ client.templates|length }})
+  </a>
+{% endblock %}
+
+{% block content %}
+<div class="row g-3 mb-4">
+  <!-- Informations personnelles et paramètres email -->
+  <div class="col-lg-7">
+    <div class="card h-100">
+      <div class="card-header bg-white fw-semibold">
+        <i class="bi bi-person-vcard me-2 text-primary"></i>Informations du client
+      </div>
+      <div class="card-body">
+        <form method="post" action="{{ url_for('clients.edit_client', client_id=client.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+          <div class="row g-3">
+            <div class="col-md-4">
+              <label class="form-label">Nom *</label>
+              <input type="text" name="last_name" class="form-control" value="{{ client.last_name }}" required />
+            </div>
+            <div class="col-md-4">
+              <label class="form-label">Prénom *</label>
+              <input type="text" name="first_name" class="form-control" value="{{ client.first_name }}" required />
+            </div>
+            <div class="col-md-4">
+              <label class="form-label">Email personnel</label>
+              <input type="email" name="personal_email" class="form-control" value="{{ client.personal_email or '' }}" />
+            </div>
+            <div class="col-md-8">
+              <label class="form-label">Objet par défaut</label>
+              <input type="text" name="default_subject" class="form-control" value="{{ client.default_subject or '' }}" />
+            </div>
+            <div class="col-md-4">
+              <label class="form-label">Langue</label>
+              <select name="default_language" class="form-select">
+                <option value="de" {% if client.default_language == 'de' %}selected{% endif %}>Allemand</option>
+                <option value="fr" {% if client.default_language == 'fr' %}selected{% endif %}>Français</option>
+                <option value="en" {% if client.default_language == 'en' %}selected{% endif %}>Anglais</option>
+              </select>
+            </div>
+            <div class="col-12">
+              <label class="form-label">Corps par défaut</label>
+              <textarea name="default_body" rows="4" class="form-control">{{ client.default_body or '' }}</textarea>
+            </div>
+            <div class="col-12">
+              <label class="form-label">Signature par défaut</label>
+              <textarea name="default_signature" rows="2" class="form-control">{{ client.default_signature or '' }}</textarea>
+            </div>
+            <div class="col-12 text-end">
+              <button type="submit" class="btn btn-primary btn-sm">
+                <i class="bi bi-save me-1"></i> Enregistrer les modifications
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Configuration Gmail / SMTP -->
+  <div class="col-lg-5" id="gmail">
+    <div class="card h-100">
+      <div class="card-header bg-white fw-semibold d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-envelope-at me-2 text-primary"></i>Configuration Gmail & SMTP</span>
+        {% if client.smtp_status == 'connected' %}
+          <span class="badge text-bg-success">Connexion réussie</span>
+        {% elif client.smtp_status == 'failed' %}
+          <span class="badge text-bg-danger">Échec de connexion</span>
+        {% else %}
+          <span class="badge text-bg-secondary">Non configuré</span>
+        {% endif %}
+      </div>
+      <div class="card-body">
+        <div class="small text-muted mb-3">
+          Serveur : <strong>smtp.gmail.com</strong> · Port : <strong>587</strong> · Protocole : <strong>STARTTLS</strong>
+        </div>
+
+        {% if client.email_setting and client.email_setting.smtp_error %}
+          <div class="alert alert-danger py-2 small">
+            {{ client.email_setting.smtp_error }}
+          </div>
+        {% endif %}
+
+        <form method="post" action="{{ url_for('clients.update_client_gmail', client_id=client.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+          <div class="mb-3">
+            <label class="form-label">Adresse Gmail expéditrice</label>
+            <input
+              type="email"
+              name="gmail_address"
+              class="form-control"
+              value="{{ client.email_setting.gmail_address if client.email_setting and client.email_setting.gmail_address else '' }}"
+              placeholder="client@gmail.com"
+              required
+            />
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Mot de passe d'application Gmail (App Password)</label>
+            <input
+              type="password"
+              name="app_password"
+              class="form-control"
+              autocomplete="new-password"
+              placeholder="{% if client.email_setting and client.email_setting.encrypted_app_password %}•••••••••••••••• (déjà enregistré, laisser vide pour conserver){% else %}Saisir le mot de passe d'application{% endif %}"
+            />
+            <div class="form-text">
+              Ne jamais utiliser le mot de passe Gmail personnel. Le mot de passe d'application est chiffré avec Fernet et ne sera jamais réaffiché.
+            </div>
+          </div>
+
+          <div class="d-flex flex-wrap gap-2">
+            <button
+              type="button"
+              class="btn btn-outline-secondary btn-sm"
+              data-test-gmail
+              data-client-id="{{ client.id }}"
+            >
+              <i class="bi bi-plug me-1"></i> Tester la connexion
+            </button>
+            <button type="submit" name="action" value="save" class="btn btn-primary btn-sm">
+              <i class="bi bi-shield-check me-1"></i> Enregistrer les paramètres
+            </button>
+          </div>
+          <div class="gmail-test-result"></div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Historique récent du client -->
+<div class="card">
+  <div class="card-header bg-white fw-semibold d-flex justify-content-between align-items-center">
+    <span><i class="bi bi-clock-history me-2 text-primary"></i>Historique récent de {{ client.full_name }}</span>
+    <a href="{{ url_for('campaigns.history', client_id=client.id) }}" class="small text-decoration-none">Voir tout l'historique</a>
+  </div>
+  <div class="card-body p-0">
+    {% if recent_apps %}
+      <div class="table-responsive">
+        <table class="table table-hover mb-0">
+          <thead>
+            <tr>
+              <th>Destinataire</th>
+              <th>Entreprise</th>
+              <th>Objet</th>
+              <th>Date</th>
+              <th>Statut</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in recent_apps %}
+              <tr>
+                <td>{{ item.recipient_email }}</td>
+                <td>{{ item.company_name or '—' }}</td>
+                <td>{{ item.subject }}</td>
+                <td>{{ item.created_at.strftime('%d/%m/%Y %H:%M') }}</td>
+                <td>
+                  {% if item.status == 'sent' %}
+                    <span class="badge text-bg-success">Envoyé</span>
+                  {% elif item.status == 'failed' %}
+                    <span class="badge text-bg-danger">Échec</span>
+                  {% elif item.status == 'skipped' %}
+                    <span class="badge text-bg-secondary">Ignoré</span>
+                  {% else %}
+                    <span class="badge text-bg-warning">En attente</span>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="p-3 text-muted small">Aucune candidature envoyée pour ce client.</div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

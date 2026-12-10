@@ -1,0 +1,606 @@
+{% extends "base.html" %}
+{% block title %}Campagnes{% endblock %}
+{% block page_title %}Gestion des campagnes d'envoi{% endblock %}
+
+{% block topbar_actions %}
+  <button
+    type="button"
+    class="btn btn-outline-primary btn-sm"
+    data-bs-toggle="modal"
+    data-bs-target="#singleSendModal"
+  >
+    <i class="bi bi-send me-1"></i> Envoi individuel
+  </button>
+{% endblock %}
+
+{% block content %}
+{% if dry_run %}
+  <div class="alert alert-warning py-2 small">
+    <i class="bi bi-info-circle me-1"></i>
+    <strong>Mode simulation SMTP actif :</strong> les emails sont simulés et enregistrés dans l'historique sans connexion réelle à Gmail. Modifiez ce réglage dans <a href="{{ url_for('settings') }}">Paramètres</a>.
+  </div>
+{% endif %}
+
+<!-- Assistant de création de campagne en 5 étapes -->
+<div class="card mb-4">
+  <div class="card-header bg-white fw-semibold">
+    <i class="bi bi-rocket-takeoff me-2 text-primary"></i>Créer et lancer une campagne
+  </div>
+  <div class="card-body">
+    {% if not clients %}
+      <div class="alert alert-info mb-0">
+        Ajoutez d'abord un client avec sa configuration Gmail et une liste TXT pour créer une campagne.
+      </div>
+    {% else %}
+      <form method="post" action="{{ url_for('campaigns.start_campaign') }}" id="campaignWizardForm">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+
+        <!-- Étape 1 : Sélection du client -->
+        <div class="mb-4 pb-3 border-bottom">
+          <h6 class="text-primary fw-semibold mb-3">Étape 1 : Sélection du client</h6>
+          <div class="row g-3 align-items-end">
+            <div class="col-md-5">
+              <label class="form-label">Client *</label>
+              <select name="client_id" id="campClientSelect" class="form-select" required>
+                <option value="">-- Choisir un client --</option>
+                {% for c in clients %}
+                  <option value="{{ c.id }}">{{ c.full_name }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-md-7">
+              <div id="campGmailStatus" class="small text-muted">
+                Sélectionnez un client pour charger sa configuration Gmail, ses listes et ses PDF.
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Étape 2 : Sélection de la liste et des destinataires -->
+        <div class="mb-4 pb-3 border-bottom">
+          <h6 class="text-primary fw-semibold mb-3">Étape 2 : Sélection de la liste et des destinataires</h6>
+          <div class="row g-3 align-items-end mb-3">
+            <div class="col-md-6">
+              <label class="form-label">Liste d'adresses TXT *</label>
+              <select name="list_id" id="campListSelect" class="form-select" required disabled>
+                <option value="">-- Sélectionnez d'abord un client --</option>
+              </select>
+            </div>
+            <div class="col-md-6">
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="campIncludeContacted" />
+                <label class="form-check-label small" for="campIncludeContacted">
+                  Inclure aussi les adresses déjà contactées (désactivé par défaut)
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div id="campRecipientsWrapper" class="d-none">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <span class="small fw-semibold">
+                Destinataires sélectionnés : <span id="campSelectedCount" class="text-primary">0</span>
+              </span>
+              <div class="btn-group btn-group-sm">
+                <button type="button" class="btn btn-outline-primary" id="campSelectAllBtn">Tout sélectionner</button>
+                <button type="button" class="btn btn-outline-secondary" id="campDeselectAllBtn">Tout désélectionner</button>
+              </div>
+            </div>
+            <div
+              id="campRecipientsList"
+              class="border rounded p-2 bg-light"
+              style="max-height: 200px; overflow-y: auto;"
+            ></div>
+          </div>
+        </div>
+
+        <!-- Étape 3 : Configuration de la candidature -->
+        <div class="mb-4 pb-3 border-bottom">
+          <h6 class="text-primary fw-semibold mb-3">Étape 3 : Configuration de la candidature</h6>
+          <div class="row g-3">
+            <div class="col-md-4">
+              <label class="form-label">Nom de la campagne</label>
+              <input type="text" name="campaign_name" id="campNameInput" class="form-control" placeholder="Ex : Campagne Pflege Décembre" />
+            </div>
+            <div class="col-md-4">
+              <label class="form-label">Modèle d'email</label>
+              <select name="template_id" id="campTemplateSelect" class="form-select" disabled>
+                <option value="">-- Personnalisé --</option>
+              </select>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label">Intitulé du poste ({% raw %}{{job_title}}{% endraw %})</label>
+              <input type="text" name="job_title" id="campJobTitle" class="form-control" placeholder="Ex : Pflegefachkraft" />
+            </div>
+            <div class="col-md-8">
+              <label class="form-label">Objet *</label>
+              <input type="text" name="subject" id="campSubject" class="form-control" required />
+            </div>
+            <div class="col-md-4">
+              <label class="form-label">Langue</label>
+              <select name="language" id="campLanguage" class="form-select">
+                {% for code, label in languages %}
+                  <option value="{{ code }}">{{ label }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-12">
+              <label class="form-label">Corps du message *</label>
+              <textarea name="body" id="campBody" rows="5" class="form-control" required></textarea>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">Signature</label>
+              <textarea name="signature" id="campSignature" rows="2" class="form-control"></textarea>
+            </div>
+            <div class="col-md-3">
+              <label class="form-label">Délai entre emails (sec)</label>
+              <input type="number" name="delay_seconds" class="form-control" value="{{ default_delay }}" min="0" max="300" />
+            </div>
+            <div class="col-md-3">
+              <label class="form-label">Limite d'envoi max</label>
+              <input type="number" name="send_limit" class="form-control" value="{{ default_limit }}" min="1" max="500" />
+            </div>
+            <div class="col-12">
+              <label class="form-label">Documents PDF à joindre</label>
+              <div id="campDocsList" class="border rounded p-2 bg-light small text-muted">
+                Sélectionnez un client pour afficher ses documents PDF.
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Étape 4 : Prévisualisation et validation explicite -->
+        <div class="mb-3">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <h6 class="text-primary fw-semibold mb-0">Étape 4 : Prévisualisation avant envoi</h6>
+            <button type="button" class="btn btn-outline-primary btn-sm" id="campRefreshPreviewBtn">
+              <i class="bi bi-eye me-1"></i> Actualiser la prévisualisation
+            </button>
+          </div>
+
+          <div class="border rounded p-3 bg-light mb-3">
+            <div class="row g-2 small mb-2">
+              <div class="col-md-4"><strong>Expéditeur Gmail :</strong> <span id="prevSender">—</span></div>
+              <div class="col-md-4"><strong>Destinataires sélectionnés :</strong> <span id="prevCount">0</span></div>
+              <div class="col-md-4"><strong>Pièces jointes :</strong> <span id="prevDocs">Aucune</span></div>
+            </div>
+            <div class="mb-2">
+              <strong class="small">Objet :</strong>
+              <span id="prevSubject" class="fw-semibold">—</span>
+            </div>
+            <div class="email-preview-box bg-white" id="prevBody">Remplissez les étapes ci-dessus pour prévisualiser l'email.</div>
+          </div>
+
+          <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" name="confirmed" value="yes" id="campConfirmCheck" required />
+            <label class="form-check-label fw-medium" for="campConfirmCheck">
+              Je confirme les paramètres de cette campagne et autorise le démarrage de l'envoi.
+            </label>
+          </div>
+
+          <button type="submit" class="btn btn-success">
+            <i class="bi bi-play-fill me-1"></i> Confirmer et démarrer la campagne
+          </button>
+        </div>
+      </form>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Étape 5 : Suivi des campagnes en cours et passées -->
+<div class="card">
+  <div class="card-header bg-white fw-semibold">
+    <i class="bi bi-activity me-2 text-primary"></i>Suivi des campagnes
+  </div>
+  <div class="card-body p-0">
+    {% if campaigns %}
+      <div class="table-responsive">
+        <table class="table table-hover mb-0">
+          <thead>
+            <tr>
+              <th>Campagne</th>
+              <th>Client</th>
+              <th>Progression</th>
+              <th>Statut</th>
+              <th>Date</th>
+              <th class="text-end">Contrôles</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for camp in campaigns %}
+              {% set done = camp.sent_count + camp.failed_count %}
+              {% set pct = ((done / camp.total_recipients) * 100)|round|int if camp.total_recipients > 0 else 0 %}
+              <tr data-campaign-row="{{ camp.id }}" data-campaign-status="{{ camp.status }}">
+                <td class="fw-semibold">{{ camp.name }}</td>
+                <td>{{ camp.client.full_name }}</td>
+                <td style="min-width: 180px;">
+                  <div class="small mb-1">
+                    <span class="text-success fw-semibold camp-sent">{{ camp.sent_count }}</span> envoyés ·
+                    <span class="text-danger camp-failed">{{ camp.failed_count }}</span> échecs /
+                    <span class="camp-total">{{ camp.total_recipients }}</span>
+                  </div>
+                  <div class="progress" style="height: 6px;">
+                    <div class="progress-bar camp-bar" style="width: {{ pct }}%;"></div>
+                  </div>
+                </td>
+                <td class="camp-badge-cell">
+                  {% if camp.status == 'running' %}
+                    <span class="badge text-bg-primary">En cours</span>
+                  {% elif camp.status == 'paused' %}
+                    <span class="badge text-bg-warning">En pause</span>
+                  {% elif camp.status == 'completed' %}
+                    <span class="badge text-bg-success">Terminée</span>
+                  {% elif camp.status == 'stopped' %}
+                    <span class="badge text-bg-secondary">Arrêtée</span>
+                  {% else %}
+                    <span class="badge text-bg-danger">{{ camp.status }}</span>
+                  {% endif %}
+                </td>
+                <td class="small text-muted">{{ camp.created_at.strftime('%d/%m/%Y %H:%M') }}</td>
+                <td class="text-end">
+                  {% if camp.status == 'running' %}
+                    <form method="post" action="{{ url_for('campaigns.control_campaign', campaign_id=camp.id, action='pause') }}" class="d-inline">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                      <button type="submit" class="btn btn-outline-warning btn-sm">Pause</button>
+                    </form>
+                    <form method="post" action="{{ url_for('campaigns.control_campaign', campaign_id=camp.id, action='stop') }}" class="d-inline">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                      <button type="submit" class="btn btn-outline-danger btn-sm">Arrêter</button>
+                    </form>
+                  {% elif camp.status == 'paused' %}
+                    <form method="post" action="{{ url_for('campaigns.control_campaign', campaign_id=camp.id, action='resume') }}" class="d-inline">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                      <button type="submit" class="btn btn-outline-success btn-sm">Reprendre</button>
+                    </form>
+                    <form method="post" action="{{ url_for('campaigns.control_campaign', campaign_id=camp.id, action='stop') }}" class="d-inline">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                      <button type="submit" class="btn btn-outline-danger btn-sm">Arrêter</button>
+                    </form>
+                  {% else %}
+                    <a href="{{ url_for('campaigns.history', campaign_id=camp.id) }}" class="btn btn-outline-secondary btn-sm">
+                      Voir l'historique
+                    </a>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="p-4 text-center text-muted small">Aucune campagne créée pour le moment.</div>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Modal Envoi individuel -->
+<div class="modal fade" id="singleSendModal" tabindex="-1">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <form method="post" action="{{ url_for('campaigns.send_single_application') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+        <div class="modal-header">
+          <h5 class="modal-title">Envoyer une candidature individuelle</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <div class="row g-3">
+            <div class="col-md-6">
+              <label class="form-label">Client expéditeur *</label>
+              <select name="client_id" id="singleClientSelect" class="form-select" required>
+                <option value="">-- Choisir un client --</option>
+                {% for c in clients %}
+                  <option value="{{ c.id }}">{{ c.full_name }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">Email destinataire *</label>
+              <input type="email" name="recipient_email" class="form-control" placeholder="bewerbung@firma.de" required />
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">Entreprise</label>
+              <input type="text" name="company_name" class="form-control" />
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">Poste ({% raw %}{{job_title}}{% endraw %})</label>
+              <input type="text" name="job_title" class="form-control" />
+            </div>
+            <div class="col-12">
+              <label class="form-label">Objet *</label>
+              <input type="text" name="subject" id="singleSubject" class="form-control" required />
+            </div>
+            <div class="col-12">
+              <label class="form-label">Corps du message *</label>
+              <textarea name="body" id="singleBody" rows="5" class="form-control" required></textarea>
+            </div>
+            <div class="col-12">
+              <label class="form-label">Signature</label>
+              <textarea name="signature" id="singleSignature" rows="2" class="form-control"></textarea>
+            </div>
+            <div class="col-12">
+              <label class="form-label">Documents PDF à joindre</label>
+              <div id="singleDocsList" class="border rounded p-2 bg-light small text-muted">
+                Choisissez un client pour sélectionner ses PDF.
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-light" data-bs-dismiss="modal">Annuler</button>
+          <button type="submit" class="btn btn-primary">
+            <i class="bi bi-send me-1"></i> Envoyer maintenant
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const clientSelect = document.getElementById("campClientSelect");
+  const gmailStatus = document.getElementById("campGmailStatus");
+  const listSelect = document.getElementById("campListSelect");
+  const includeContacted = document.getElementById("campIncludeContacted");
+  const recipientsWrapper = document.getElementById("campRecipientsWrapper");
+  const recipientsList = document.getElementById("campRecipientsList");
+  const selectedCountEl = document.getElementById("campSelectedCount");
+  const templateSelect = document.getElementById("campTemplateSelect");
+  const docsList = document.getElementById("campDocsList");
+
+  const subjectInput = document.getElementById("campSubject");
+  const bodyInput = document.getElementById("campBody");
+  const sigInput = document.getElementById("campSignature");
+  const langSelect = document.getElementById("campLanguage");
+  const jobTitleInput = document.getElementById("campJobTitle");
+
+  let currentClientData = null;
+
+  function updateSelectedCount() {
+    const checked = recipientsList.querySelectorAll('input[name="recipient_ids"]:checked').length;
+    selectedCountEl.textContent = checked;
+    updatePreview();
+  }
+
+  function updatePreview() {
+    const senderEl = document.getElementById("prevSender");
+    const countEl = document.getElementById("prevCount");
+    const docsEl = document.getElementById("prevDocs");
+    const subjEl = document.getElementById("prevSubject");
+    const bodyEl = document.getElementById("prevBody");
+
+    if (!currentClientData) return;
+    senderEl.textContent = currentClientData.gmail.address || "Non configuré";
+
+    const checkedRecips = recipientsList.querySelectorAll('input[name="recipient_ids"]:checked');
+    countEl.textContent = checkedRecips.length;
+
+    const checkedDocs = Array.from(docsList.querySelectorAll('input[name="document_ids"]:checked')).map(
+      (cb) => cb.getAttribute("data-filename")
+    );
+    docsEl.textContent = checkedDocs.length ? checkedDocs.join(", ") : "Aucune";
+
+    const firstRecip = checkedRecips[0];
+    const ctx = {
+      client_name: currentClientData.client.full_name,
+      company_name: firstRecip ? firstRecip.getAttribute("data-company") || "Entreprise Exemple" : "Entreprise Exemple",
+      recruiter_name: "",
+      job_title: jobTitleInput.value || "Pflegefachkraft",
+      recipient_email: firstRecip ? firstRecip.getAttribute("data-email") : "bewerbung@firma.de",
+    };
+
+    subjEl.textContent = renderEmailVariables(subjectInput.value, ctx) || "—";
+    const renderedBody = renderEmailVariables(bodyInput.value, ctx);
+    const renderedSig = renderEmailVariables(sigInput.value, ctx);
+    bodyEl.textContent = renderedSig
+      ? renderedBody.trimEnd() + "\n\n" + renderedSig.trim()
+      : renderedBody;
+  }
+
+  async function loadRecipients() {
+    const listId = listSelect.value;
+    if (!listId) {
+      recipientsWrapper.classList.add("d-none");
+      recipientsList.innerHTML = "";
+      updateSelectedCount();
+      return;
+    }
+    const inc = includeContacted.checked ? "1" : "0";
+    const resp = await fetch(`/api/email-lists/${listId}/recipients?include_contacted=${inc}`);
+    const data = await resp.json();
+
+    recipientsWrapper.classList.remove("d-none");
+    if (!data.recipients.length) {
+      recipientsList.innerHTML = '<div class="small text-muted">Aucune adresse disponible dans cette liste.</div>';
+      updateSelectedCount();
+      return;
+    }
+
+    recipientsList.innerHTML = data.recipients
+      .map(
+        (r) => `
+      <div class="form-check form-check-sm">
+        <input class="form-check-input" type="checkbox" name="recipient_ids" value="${r.id}"
+          id="recip_${r.id}" data-email="${r.email}" data-company="${r.company_name}"
+          ${r.is_selected ? "checked" : ""}>
+        <label class="form-check-label small" for="recip_${r.id}">
+          ${r.email} ${r.company_name ? `<span class="text-muted">(${r.company_name})</span>` : ""}
+          ${r.status === "contacted" ? '<span class="badge text-bg-info ms-1">Déjà contacté</span>' : ""}
+        </label>
+      </div>`
+      )
+      .join("");
+
+    recipientsList.querySelectorAll('input[name="recipient_ids"]').forEach((cb) => {
+      cb.addEventListener("change", updateSelectedCount);
+    });
+    updateSelectedCount();
+  }
+
+  if (clientSelect) {
+    clientSelect.addEventListener("change", async function () {
+      const clientId = clientSelect.value;
+      if (!clientId) {
+        currentClientData = null;
+        return;
+      }
+      const resp = await fetch(`/api/clients/${clientId}/campaign-data`);
+      const data = await resp.json();
+      currentClientData = data;
+
+      // Gmail status
+      if (data.gmail.configured) {
+        gmailStatus.innerHTML = `<span class="badge text-bg-success me-1">Gmail prêt</span> ${data.gmail.address}`;
+      } else {
+        gmailStatus.innerHTML = `<span class="badge text-bg-danger me-1">Gmail non configuré</span> Veuillez configurer Gmail dans le profil du client.`;
+      }
+
+      // Listes
+      listSelect.disabled = false;
+      listSelect.innerHTML =
+        '<option value="">-- Choisir une liste --</option>' +
+        data.lists
+          .map(
+            (l) =>
+              `<option value="${l.id}">${l.name} (${l.valid_count} restantes, ${l.contacted_count} contactées)</option>`
+          )
+          .join("");
+
+      // Modèles
+      templateSelect.disabled = false;
+      templateSelect.innerHTML =
+        '<option value="">-- Personnalisé (valeurs par défaut) --</option>' +
+        data.templates
+          .map((t) => `<option value="${t.id}">${t.name} (${t.language.toUpperCase()})</option>`)
+          .join("");
+
+      // Préremplir avec les valeurs par défaut du client
+      subjectInput.value = data.client.default_subject || "";
+      bodyInput.value = data.client.default_body || "";
+      sigInput.value = data.client.default_signature || "";
+      langSelect.value = data.client.default_language || "de";
+
+      // Documents PDF
+      if (data.documents.length) {
+        docsList.innerHTML = data.documents
+          .map(
+            (d) => `
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" name="document_ids" value="${d.id}"
+              id="campDoc_${d.id}" data-filename="${d.filename}" ${d.is_default ? "checked" : ""}>
+            <label class="form-check-label small" for="campDoc_${d.id}">
+              ${d.filename} <span class="text-muted">(${d.category}, ${d.page_count} p.)</span>
+            </label>
+          </div>`
+          )
+          .join("");
+        docsList.querySelectorAll('input[name="document_ids"]').forEach((cb) => {
+          cb.addEventListener("change", updatePreview);
+        });
+      } else {
+        docsList.innerHTML = '<span class="text-muted">Aucun PDF importé pour ce client.</span>';
+      }
+
+      recipientsWrapper.classList.add("d-none");
+      recipientsList.innerHTML = "";
+      updatePreview();
+    });
+  }
+
+  if (listSelect) listSelect.addEventListener("change", loadRecipients);
+  if (includeContacted) includeContacted.addEventListener("change", loadRecipients);
+
+  if (templateSelect) {
+    templateSelect.addEventListener("change", function () {
+      if (!currentClientData) return;
+      const tpl = currentClientData.templates.find(
+        (t) => String(t.id) === String(templateSelect.value)
+      );
+      if (tpl) {
+        subjectInput.value = tpl.subject;
+        bodyInput.value = tpl.body;
+        sigInput.value = tpl.signature;
+        langSelect.value = tpl.language;
+        if (tpl.default_document_ids && tpl.default_document_ids.length) {
+          docsList.querySelectorAll('input[name="document_ids"]').forEach((cb) => {
+            cb.checked = tpl.default_document_ids.includes(parseInt(cb.value, 10));
+          });
+        }
+        updatePreview();
+      }
+    });
+  }
+
+  document.getElementById("campSelectAllBtn")?.addEventListener("click", function () {
+    recipientsList.querySelectorAll('input[name="recipient_ids"]').forEach((cb) => (cb.checked = true));
+    updateSelectedCount();
+  });
+  document.getElementById("campDeselectAllBtn")?.addEventListener("click", function () {
+    recipientsList.querySelectorAll('input[name="recipient_ids"]').forEach((cb) => (cb.checked = false));
+    updateSelectedCount();
+  });
+  document.getElementById("campRefreshPreviewBtn")?.addEventListener("click", updatePreview);
+  [subjectInput, bodyInput, sigInput, jobTitleInput].forEach((el) =>
+    el?.addEventListener("input", updatePreview)
+  );
+
+  // Modal envoi individuel : charger les PDF et valeurs par défaut du client
+  const singleClientSelect = document.getElementById("singleClientSelect");
+  if (singleClientSelect) {
+    singleClientSelect.addEventListener("change", async function () {
+      const id = singleClientSelect.value;
+      const singleDocs = document.getElementById("singleDocsList");
+      if (!id) return;
+      const resp = await fetch(`/api/clients/${id}/campaign-data`);
+      const data = await resp.json();
+      document.getElementById("singleSubject").value = data.client.default_subject || "";
+      document.getElementById("singleBody").value = data.client.default_body || "";
+      document.getElementById("singleSignature").value = data.client.default_signature || "";
+      if (data.documents.length) {
+        singleDocs.innerHTML = data.documents
+          .map(
+            (d) => `
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" name="document_ids" value="${d.id}"
+              id="sDoc_${d.id}" ${d.is_default ? "checked" : ""}>
+            <label class="form-check-label small" for="sDoc_${d.id}">${d.filename} (${d.category})</label>
+          </div>`
+          )
+          .join("");
+      } else {
+        singleDocs.innerHTML = '<span class="text-muted">Aucun PDF pour ce client.</span>';
+      }
+    });
+  }
+
+  // Rafraîchissement automatique des campagnes actives
+  const activeRows = document.querySelectorAll('tr[data-campaign-status="running"]');
+  if (activeRows.length) {
+    setInterval(async function () {
+      let stillRunning = false;
+      for (const row of activeRows) {
+        const id = row.getAttribute("data-campaign-row");
+        const resp = await fetch(`/api/campaigns/${id}/status`);
+        const st = await resp.json();
+        row.querySelector(".camp-sent").textContent = st.sent_count;
+        row.querySelector(".camp-failed").textContent = st.failed_count;
+        row.querySelector(".camp-total").textContent = st.total_recipients;
+        const pct = st.total_recipients
+          ? Math.round(((st.sent_count + st.failed_count) / st.total_recipients) * 100)
+          : 0;
+        row.querySelector(".camp-bar").style.width = pct + "%";
+        if (st.status === "running") {
+          stillRunning = true;
+        } else {
+          window.location.reload();
+        }
+      }
+      if (!stillRunning) window.location.reload();
+    }, 3000);
+  }
+})();
+</script>
+{% endblock %}

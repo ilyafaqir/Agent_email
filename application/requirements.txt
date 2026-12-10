@@ -1,0 +1,7 @@
+Flask
+Flask-SQLAlchemy
+Flask-WTF
+email-validator
+cryptography
+python-dotenv
+PyMuPDF

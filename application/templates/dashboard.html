@@ -1,0 +1,184 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block page_title %}Tableau de bord{% endblock %}
+
+{% block topbar_actions %}
+  <a href="{{ url_for('clients.list_clients') }}" class="btn btn-outline-primary btn-sm">
+    <i class="bi bi-person-plus me-1"></i> Nouveau client
+  </a>
+  <a href="{{ url_for('campaigns.list_campaigns') }}" class="btn btn-primary btn-sm">
+    <i class="bi bi-rocket-takeoff me-1"></i> Nouvelle campagne
+  </a>
+{% endblock %}
+
+{% block content %}
+<div class="row g-3 mb-4">
+  <div class="col-sm-6 col-xl-3">
+    <div class="card kpi-card h-100">
+      <div class="card-body">
+        <div class="kpi-label">Clients enregistrés</div>
+        <div class="kpi-value mt-1">{{ kpis.total_clients }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="card kpi-card h-100">
+      <div class="card-body">
+        <div class="kpi-label">Adresses importées</div>
+        <div class="kpi-value mt-1">{{ kpis.total_emails }}</div>
+        <div class="small text-muted mt-1">
+          Restantes à contacter : <strong>{{ kpis.remaining_emails }}</strong>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="card kpi-card h-100">
+      <div class="card-body">
+        <div class="kpi-label">Candidatures envoyées</div>
+        <div class="kpi-value mt-1 text-primary">{{ kpis.total_applications }}</div>
+        <div class="small mt-1">
+          <span class="text-success me-2">Réussies : <strong>{{ kpis.sent_applications }}</strong></span>
+          <span class="text-danger">Échecs : <strong>{{ kpis.failed_applications }}</strong></span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="card kpi-card h-100">
+      <div class="card-body">
+        <div class="kpi-label">Campagnes en cours</div>
+        <div class="kpi-value mt-1 text-success">{{ kpis.active_campaigns }}</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header bg-white fw-semibold d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-bar-chart-line me-2 text-primary"></i>Avancement par client</span>
+        <a href="{{ url_for('clients.list_clients') }}" class="small text-decoration-none">Voir tout</a>
+      </div>
+      <div class="card-body">
+        {% if client_stats %}
+          {% for item in client_stats %}
+            {% set total_c = item.sent + item.remaining %}
+            {% set pct = ((item.sent / total_c) * 100)|round|int if total_c > 0 else 0 %}
+            <div class="mb-3">
+              <div class="d-flex justify-content-between small mb-1">
+                <span class="fw-medium">{{ item.name }}</span>
+                <span class="text-muted">{{ item.sent }} envoyées / {{ item.remaining }} restantes</span>
+              </div>
+              <div class="progress" style="height: 8px;">
+                <div class="progress-bar bg-primary" style="width: {{ pct }}%;"></div>
+              </div>
+            </div>
+          {% endfor %}
+        {% else %}
+          <p class="text-muted small mb-0">
+            Aucun client enregistré pour le moment. Commencez par ajouter un client.
+          </p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header bg-white fw-semibold d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-rocket-takeoff me-2 text-primary"></i>Dernières campagnes</span>
+        <a href="{{ url_for('campaigns.list_campaigns') }}" class="small text-decoration-none">Gérer</a>
+      </div>
+      <div class="card-body p-0">
+        {% if recent_campaigns %}
+          <div class="table-responsive">
+            <table class="table table-hover mb-0">
+              <thead>
+                <tr>
+                  <th>Campagne</th>
+                  <th>Client</th>
+                  <th>Progression</th>
+                  <th>Statut</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for camp in recent_campaigns %}
+                  <tr>
+                    <td class="fw-medium">{{ camp.name }}</td>
+                    <td>{{ camp.client.full_name }}</td>
+                    <td>{{ camp.sent_count }} / {{ camp.total_recipients }}</td>
+                    <td>
+                      {% if camp.status == 'completed' %}
+                        <span class="badge text-bg-success">Terminée</span>
+                      {% elif camp.status == 'running' %}
+                        <span class="badge text-bg-primary">En cours</span>
+                      {% elif camp.status == 'paused' %}
+                        <span class="badge text-bg-warning">En pause</span>
+                      {% elif camp.status == 'stopped' %}
+                        <span class="badge text-bg-secondary">Arrêtée</span>
+                      {% else %}
+                        <span class="badge text-bg-danger">{{ camp.status }}</span>
+                      {% endif %}
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <div class="p-3 text-muted small">Aucune campagne lancée pour le moment.</div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header bg-white fw-semibold d-flex justify-content-between align-items-center">
+    <span><i class="bi bi-activity me-2 text-primary"></i>Dernières activités d'envoi</span>
+    <a href="{{ url_for('campaigns.history') }}" class="small text-decoration-none">Historique complet</a>
+  </div>
+  <div class="card-body p-0">
+    {% if recent_applications %}
+      <div class="table-responsive">
+        <table class="table table-hover mb-0">
+          <thead>
+            <tr>
+              <th>Client</th>
+              <th>Destinataire</th>
+              <th>Objet</th>
+              <th>Date</th>
+              <th>Statut</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for app_item in recent_applications %}
+              <tr>
+                <td>{{ app_item.client.full_name }}</td>
+                <td>{{ app_item.recipient_email }}</td>
+                <td class="text-truncate" style="max-width: 260px;">{{ app_item.subject }}</td>
+                <td>{{ app_item.created_at.strftime('%d/%m/%Y %H:%M') }}</td>
+                <td>
+                  {% if app_item.status == 'sent' %}
+                    <span class="badge text-bg-success">Envoyé</span>
+                  {% elif app_item.status == 'failed' %}
+                    <span class="badge text-bg-danger">Échec</span>
+                  {% elif app_item.status == 'skipped' %}
+                    <span class="badge text-bg-secondary">Ignoré</span>
+                  {% else %}
+                    <span class="badge text-bg-warning">En attente</span>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="p-3 text-muted small">Aucune candidature envoyée pour le moment.</div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

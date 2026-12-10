@@ -1,0 +1,254 @@
+{% extends "base.html" %}
+{% block title %}Clients{% endblock %}
+{% block page_title %}Gestion des clients{% endblock %}
+
+{% block topbar_actions %}
+  <button
+    type="button"
+    class="btn btn-primary btn-sm"
+    data-bs-toggle="modal"
+    data-bs-target="#addClientModal"
+  >
+    <i class="bi bi-person-plus me-1"></i> Ajouter un client
+  </button>
+{% endblock %}
+
+{% block content %}
+<div class="card mb-3">
+  <div class="card-body py-2">
+    <form method="get" class="row g-2 align-items-center">
+      <div class="col-md-6">
+        <div class="input-group input-group-sm">
+          <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
+          <input
+            type="text"
+            name="q"
+            class="form-control"
+            value="{{ query }}"
+            placeholder="Rechercher un client par nom, prénom ou email..."
+          />
+          <button type="submit" class="btn btn-outline-primary">Rechercher</button>
+          {% if query %}
+            <a href="{{ url_for('clients.list_clients') }}" class="btn btn-outline-secondary">Réinitialiser</a>
+          {% endif %}
+        </div>
+      </div>
+      <div class="col-md-6 text-md-end small text-muted">
+        {{ clients|length }} client(s) trouvé(s)
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-body p-0">
+    {% if clients %}
+      <div class="table-responsive">
+        <table class="table table-hover mb-0">
+          <thead>
+            <tr>
+              <th>Client</th>
+              <th>Gmail expéditeur</th>
+              <th>Statut SMTP</th>
+              <th>Documents</th>
+              <th>Listes</th>
+              <th class="text-end">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for client in clients %}
+              <tr>
+                <td>
+                  <div class="fw-semibold">{{ client.full_name }}</div>
+                  {% if client.personal_email %}
+                    <div class="small text-muted">{{ client.personal_email }}</div>
+                  {% endif %}
+                </td>
+                <td>
+                  {{ client.email_setting.gmail_address if client.email_setting and client.email_setting.gmail_address else '—' }}
+                </td>
+                <td>
+                  {% if client.smtp_status == 'connected' %}
+                    <span class="badge text-bg-success">Connexion réussie</span>
+                  {% elif client.smtp_status == 'failed' %}
+                    <span class="badge text-bg-danger">Échec de connexion</span>
+                  {% else %}
+                    <span class="badge text-bg-secondary">Non configuré</span>
+                  {% endif %}
+                </td>
+                <td>{{ client.documents|length }} PDF</td>
+                <td>{{ client.email_lists|length }} liste(s)</td>
+                <td class="text-end">
+                  <div class="btn-group btn-group-sm">
+                    <a
+                      href="{{ url_for('clients.client_profile', client_id=client.id) }}"
+                      class="btn btn-outline-primary"
+                      title="Voir le profil"
+                    >
+                      <i class="bi bi-eye"></i> Profil
+                    </a>
+                    <a
+                      href="{{ url_for('clients.client_profile', client_id=client.id) }}#gmail"
+                      class="btn btn-outline-secondary"
+                      title="Configurer Gmail"
+                    >
+                      <i class="bi bi-envelope-at"></i>
+                    </a>
+                    <a
+                      href="{{ url_for('documents.list_documents', client_id=client.id) }}"
+                      class="btn btn-outline-secondary"
+                      title="Gérer les documents"
+                    >
+                      <i class="bi bi-file-earmark-pdf"></i>
+                    </a>
+                    <a
+                      href="{{ url_for('campaigns.list_templates', client_id=client.id) }}"
+                      class="btn btn-outline-secondary"
+                      title="Gérer les modèles d'emails"
+                    >
+                      <i class="bi bi-envelope-paper"></i>
+                    </a>
+                    <form
+                      method="post"
+                      action="{{ url_for('clients.delete_client', client_id=client.id) }}"
+                      class="d-inline"
+                      onsubmit="return confirm('Supprimer définitivement {{ client.full_name }} ainsi que tous ses documents, listes et campagnes ?');"
+                    >
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                      <button type="submit" class="btn btn-outline-danger btn-sm" title="Supprimer">
+                        <i class="bi bi-trash"></i>
+                      </button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="p-4 text-center text-muted">
+        <i class="bi bi-people fs-1 d-block mb-2"></i>
+        <p class="mb-2">Aucun client enregistré.</p>
+        <button
+          type="button"
+          class="btn btn-primary btn-sm"
+          data-bs-toggle="modal"
+          data-bs-target="#addClientModal"
+        >
+          Ajouter un premier client
+        </button>
+      </div>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Modal : Ajouter un client -->
+<div class="modal fade" id="addClientModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <form method="post" action="{{ url_for('clients.create_client') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+        <div class="modal-header">
+          <h5 class="modal-title">Ajouter un client</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <h6 class="text-primary fw-semibold mb-2">Informations personnelles</h6>
+          <div class="row g-3 mb-4">
+            <div class="col-md-4">
+              <label class="form-label">Nom *</label>
+              <input type="text" name="last_name" class="form-control" required />
+            </div>
+            <div class="col-md-4">
+              <label class="form-label">Prénom *</label>
+              <input type="text" name="first_name" class="form-control" required />
+            </div>
+            <div class="col-md-4">
+              <label class="form-label">Email personnel (facultatif)</label>
+              <input type="email" name="personal_email" class="form-control" />
+            </div>
+          </div>
+
+          <h6 class="text-primary fw-semibold mb-2">Configuration Gmail (SMTP)</h6>
+          <div class="row g-3 mb-2">
+            <div class="col-md-6">
+              <label class="form-label">Adresse Gmail expéditrice</label>
+              <input
+                type="email"
+                name="gmail_address"
+                class="form-control"
+                placeholder="prenom.nom@gmail.com"
+              />
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">Mot de passe d'application Gmail (App Password)</label>
+              <input
+                type="password"
+                name="app_password"
+                class="form-control"
+                autocomplete="new-password"
+                placeholder="Mot de passe à 16 caractères"
+              />
+              <div class="form-text">
+                Utilisez exclusivement un App Password Google. Stocké chiffré (Fernet).
+              </div>
+            </div>
+          </div>
+          <div class="mb-4">
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-test-gmail>
+              <i class="bi bi-plug me-1"></i> Tester la connexion Gmail
+            </button>
+            <div class="gmail-test-result"></div>
+          </div>
+
+          <h6 class="text-primary fw-semibold mb-2">Configuration par défaut des emails</h6>
+          <div class="row g-3">
+            <div class="col-md-8">
+              <label class="form-label">Objet</label>
+              <input
+                type="text"
+                name="default_subject"
+                class="form-control"
+                placeholder="Bewerbung um eine Stelle als {% raw %}{{job_title}}{% endraw %}"
+              />
+            </div>
+            <div class="col-md-4">
+              <label class="form-label">Langue</label>
+              <select name="default_language" class="form-select">
+                <option value="de">Allemand</option>
+                <option value="fr">Français</option>
+                <option value="en">Anglais</option>
+              </select>
+            </div>
+            <div class="col-12">
+              <label class="form-label">Corps du message</label>
+              <textarea
+                name="default_body"
+                rows="4"
+                class="form-control"
+                placeholder="Sehr geehrte Damen und Herren, ..."
+              ></textarea>
+            </div>
+            <div class="col-12">
+              <label class="form-label">Signature</label>
+              <textarea
+                name="default_signature"
+                rows="2"
+                class="form-control"
+                placeholder="Mit freundlichen Grüßen&#10;{% raw %}{{client_name}}{% endraw %}"
+              ></textarea>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-light" data-bs-dismiss="modal">Annuler</button>
+          <button type="submit" class="btn btn-primary">
+            <i class="bi bi-check-lg me-1"></i> Enregistrer le client
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

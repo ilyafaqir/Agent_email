@@ -1,0 +1,309 @@
+{% extends "base.html" %}
+{% block title %}Modèles d'emails{% endblock %}
+{% block page_title %}Modèles d'emails personnalisés{% endblock %}
+
+{% block content %}
+<div class="card mb-3">
+  <div class="card-body py-2">
+    <form method="get" class="row g-2 align-items-center">
+      <div class="col-md-5">
+        <label class="form-label small fw-semibold mb-1">Client actif</label>
+        <select name="client_id" class="form-select form-select-sm" onchange="this.form.submit()">
+          {% for c in clients %}
+            <option value="{{ c.id }}" {% if selected_client and selected_client.id == c.id %}selected{% endif %}>
+              {{ c.full_name }}
+            </option>
+          {% endfor %}
+        </select>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% if not selected_client %}
+  <div class="alert alert-info">
+    Créez d'abord un client pour configurer ses modèles d'emails.
+  </div>
+{% else %}
+  <div class="row g-3">
+    <!-- Création d'un modèle + prévisualisation -->
+    <div class="col-lg-7">
+      <div class="card">
+        <div class="card-header bg-white fw-semibold">
+          <i class="bi bi-plus-circle me-2 text-primary"></i>Nouveau modèle pour {{ selected_client.full_name }}
+        </div>
+        <div class="card-body">
+          <form method="post" action="{{ url_for('campaigns.create_template') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+            <input type="hidden" name="client_id" value="{{ selected_client.id }}" />
+
+            <div class="row g-3 mb-3">
+              <div class="col-md-8">
+                <label class="form-label">Nom du modèle *</label>
+                <input type="text" name="name" class="form-control" placeholder="Ex : Bewerbung Pflege (Allemand)" required />
+              </div>
+              <div class="col-md-4">
+                <label class="form-label">Langue</label>
+                <select name="language" class="form-select">
+                  {% for code, label in languages %}
+                    <option value="{{ code }}">{{ label }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+            </div>
+
+            <div class="mb-2">
+              <label class="form-label">Variables dynamiques (cliquer pour insérer dans le corps)</label>
+              <div class="d-flex flex-wrap gap-1">
+                {% for var in ['{{client_name}}', '{{company_name}}', '{{recruiter_name}}', '{{job_title}}', '{{recipient_email}}'] %}
+                  <button
+                    type="button"
+                    class="btn btn-outline-secondary btn-sm py-0"
+                    data-insert-var="{{ var }}"
+                    data-target-input="tplBodyInput"
+                  >
+                    {{ var }}
+                  </button>
+                {% endfor %}
+              </div>
+            </div>
+
+            <div class="mb-3">
+              <label class="form-label">Objet *</label>
+              <input
+                type="text"
+                name="subject"
+                id="tplSubjectInput"
+                class="form-control"
+                value="Bewerbung um eine Stelle als {% raw %}{{job_title}}{% endraw %}"
+                required
+              />
+            </div>
+
+            <div class="mb-3">
+              <label class="form-label">Corps du message *</label>
+              <textarea name="body" id="tplBodyInput" rows="7" class="form-control" required>Sehr geehrte Damen und Herren,
+
+hiermit möchte ich mich um die Stelle als {% raw %}{{job_title}}{% endraw %} in Ihrem Unternehmen ({% raw %}{{company_name}}{% endraw %}) bewerben.
+
+Anbei finden Sie meinen Lebenslauf sowie meine Bewerbungsunterlagen.
+
+Ich freue mich auf Ihre Rückmeldung.</textarea>
+            </div>
+
+            <div class="mb-3">
+              <label class="form-label">Signature</label>
+              <textarea name="signature" id="tplSignatureInput" rows="2" class="form-control">Mit freundlichen Grüßen
+{% raw %}{{client_name}}{% endraw %}</textarea>
+            </div>
+
+            <div class="mb-3">
+              <label class="form-label">Pièces jointes PDF par défaut</label>
+              {% if documents %}
+                <div class="border rounded p-2 bg-light">
+                  {% for doc in documents %}
+                    <div class="form-check">
+                      <input
+                        class="form-check-input"
+                        type="checkbox"
+                        name="document_ids"
+                        value="{{ doc.id }}"
+                        id="tplDoc{{ doc.id }}"
+                        {% if doc.is_default %}checked{% endif %}
+                      />
+                      <label class="form-check-label small" for="tplDoc{{ doc.id }}">
+                        {{ doc.filename }} <span class="text-muted">({{ doc.category }})</span>
+                      </label>
+                    </div>
+                  {% endfor %}
+                </div>
+              {% else %}
+                <div class="small text-muted">Aucun document PDF disponible pour ce client.</div>
+              {% endif %}
+            </div>
+
+            <div class="d-flex justify-content-between align-items-center">
+              <button type="button" class="btn btn-outline-secondary btn-sm" id="btnPreviewTemplate">
+                <i class="bi bi-eye me-1"></i> Mettre à jour la prévisualisation
+              </button>
+              <button type="submit" class="btn btn-primary">
+                <i class="bi bi-save me-1"></i> Enregistrer le modèle
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <!-- Prévisualisation + Modèles existants -->
+    <div class="col-lg-5">
+      <div class="card mb-3">
+        <div class="card-header bg-white fw-semibold">
+          <i class="bi bi-eye me-2 text-primary"></i>Prévisualisation en direct
+        </div>
+        <div class="card-body">
+          <div class="small text-muted mb-2">
+            Exemple avec : <strong>{{ selected_client.full_name }}</strong> · <strong>Klinikum Musterstadt</strong> · <strong>Pflegefachkraft</strong>
+          </div>
+          <div class="mb-2">
+            <span class="small text-muted">Objet :</span>
+            <div class="fw-semibold" id="previewSubject"></div>
+          </div>
+          <div class="email-preview-box" id="previewBody"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header bg-white fw-semibold">
+          Modèles enregistrés ({{ templates|length }})
+        </div>
+        <div class="list-group list-group-flush">
+          {% if templates %}
+            {% for tpl in templates %}
+              <div class="list-group-item">
+                <div class="d-flex justify-content-between align-items-start">
+                  <div>
+                    <div class="fw-semibold">{{ tpl.name }}</div>
+                    <div class="small text-muted">{{ tpl.subject }}</div>
+                    <span class="badge text-bg-light border mt-1">{{ tpl.language|upper }}</span>
+                  </div>
+                  <div class="d-flex gap-1">
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-outline-secondary"
+                      data-bs-toggle="modal"
+                      data-bs-target="#editTplModal{{ tpl.id }}"
+                    >
+                      <i class="bi bi-pencil"></i>
+                    </button>
+                    <form
+                      method="post"
+                      action="{{ url_for('campaigns.delete_template', template_id=tpl.id) }}"
+                      onsubmit="return confirm('Supprimer ce modèle ?');"
+                    >
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                      <button type="submit" class="btn btn-sm btn-outline-danger">
+                        <i class="bi bi-trash"></i>
+                      </button>
+                    </form>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Modal modifier modèle -->
+              <div class="modal fade" id="editTplModal{{ tpl.id }}" tabindex="-1">
+                <div class="modal-dialog modal-lg">
+                  <div class="modal-content">
+                    <form method="post" action="{{ url_for('campaigns.edit_template', template_id=tpl.id) }}">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                      <div class="modal-header">
+                        <h5 class="modal-title">Modifier : {{ tpl.name }}</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                      </div>
+                      <div class="modal-body">
+                        <div class="row g-3 mb-3">
+                          <div class="col-md-8">
+                            <label class="form-label">Nom</label>
+                            <input type="text" name="name" class="form-control" value="{{ tpl.name }}" required />
+                          </div>
+                          <div class="col-md-4">
+                            <label class="form-label">Langue</label>
+                            <select name="language" class="form-select">
+                              {% for code, label in languages %}
+                                <option value="{{ code }}" {% if tpl.language == code %}selected{% endif %}>{{ label }}</option>
+                              {% endfor %}
+                            </select>
+                          </div>
+                        </div>
+                        <div class="mb-3">
+                          <label class="form-label">Objet</label>
+                          <input type="text" name="subject" class="form-control" value="{{ tpl.subject }}" required />
+                        </div>
+                        <div class="mb-3">
+                          <label class="form-label">Corps</label>
+                          <textarea name="body" rows="6" class="form-control" required>{{ tpl.body }}</textarea>
+                        </div>
+                        <div class="mb-3">
+                          <label class="form-label">Signature</label>
+                          <textarea name="signature" rows="2" class="form-control">{{ tpl.signature or '' }}</textarea>
+                        </div>
+                        {% if documents %}
+                          {% set tpl_doc_ids = tpl.get_default_doc_id_list() %}
+                          <div class="mb-2">
+                            <label class="form-label">Pièces jointes par défaut</label>
+                            <div class="border rounded p-2 bg-light">
+                              {% for doc in documents %}
+                                <div class="form-check">
+                                  <input
+                                    class="form-check-input"
+                                    type="checkbox"
+                                    name="document_ids"
+                                    value="{{ doc.id }}"
+                                    id="editTpl{{ tpl.id }}Doc{{ doc.id }}"
+                                    {% if doc.id in tpl_doc_ids %}checked{% endif %}
+                                  />
+                                  <label class="form-check-label small" for="editTpl{{ tpl.id }}Doc{{ doc.id }}">
+                                    {{ doc.filename }}
+                                  </label>
+                                </div>
+                              {% endfor %}
+                            </div>
+                          </div>
+                        {% endif %}
+                      </div>
+                      <div class="modal-footer">
+                        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Annuler</button>
+                        <button type="submit" class="btn btn-primary">Enregistrer</button>
+                      </div>
+                    </form>
+                  </div>
+                </div>
+              </div>
+            {% endfor %}
+          {% else %}
+            <div class="p-3 text-muted small">Aucun modèle enregistré pour ce client.</div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if selected_client %}
+<script>
+  (function () {
+    const subjInput = document.getElementById("tplSubjectInput");
+    const bodyInput = document.getElementById("tplBodyInput");
+    const sigInput = document.getElementById("tplSignatureInput");
+    const previewSubj = document.getElementById("previewSubject");
+    const previewBody = document.getElementById("previewBody");
+    const btn = document.getElementById("btnPreviewTemplate");
+
+    const sampleCtx = {
+      client_name: {{ selected_client.full_name|tojson }},
+      company_name: "Klinikum Musterstadt",
+      recruiter_name: "Frau Müller",
+      job_title: "Pflegefachkraft",
+      recipient_email: "bewerbung@klinikum-musterstadt.de",
+    };
+
+    function updatePreview() {
+      previewSubj.textContent = renderEmailVariables(subjInput.value, sampleCtx);
+      const renderedBody = renderEmailVariables(bodyInput.value, sampleCtx);
+      const renderedSig = renderEmailVariables(sigInput.value, sampleCtx);
+      previewBody.textContent = renderedSig
+        ? renderedBody.trimEnd() + "\n\n" + renderedSig.trim()
+        : renderedBody;
+    }
+
+    [subjInput, bodyInput, sigInput].forEach((el) =>
+      el.addEventListener("input", updatePreview)
+    );
+    if (btn) btn.addEventListener("click", updatePreview);
+    updatePreview();
+  })();
+</script>
+{% endif %}
+{% endblock %}

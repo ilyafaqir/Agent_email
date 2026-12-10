@@ -1,0 +1,769 @@
+# PROMPT COMPLET — Plateforme intelligente de gestion et d'envoi de candidatures multi-clients
+
+## 1. Objectif du projet
+
+Je souhaite développer une plateforme web permettant de gérer plusieurs clients et d'automatiser leurs candidatures par email auprès des entreprises et des employeurs (Arbeitgeber).
+
+La plateforme doit permettre à chaque client de disposer de sa propre configuration Gmail, de ses propres documents PDF, de ses modèles d'emails et de ses listes d'adresses email d'employeurs.
+
+L'application sera utilisée par un administrateur qui pourra gérer tous les clients depuis une interface centralisée.
+
+**Objectif principal :** importer une liste de plusieurs centaines d'adresses email d'employeurs depuis un fichier TXT, sélectionner les destinataires, préparer les candidatures et envoyer les emails avec les documents PDF du client concerné.
+
+L'application doit être fonctionnelle, simple, rapide et facile à maintenir.
+
+## 2. Technologies obligatoires
+
+Utiliser les technologies suivantes :
+
+| Composant | Technologie |
+|---|---|
+| Langage principal | Python 3.12+ |
+| Backend | Flask |
+| Frontend | HTML5 |
+| Design | CSS3 + Bootstrap 5 |
+| Interactivité | JavaScript vanilla |
+| Base de données | SQLite |
+| Gestion de la base | Flask-SQLAlchemy |
+| Formulaires | Flask-WTF |
+| Envoi des emails | smtplib |
+| Importation TXT | Python re + pathlib |
+| Gestion PDF | PyMuPDF |
+| Chiffrement | cryptography (Fernet) |
+| Configuration | python-dotenv |
+
+### Contraintes techniques
+
+- Utiliser Python comme langage principal.
+- Utiliser Flask pour le backend.
+- Utiliser SQLite pour éviter une configuration complexe.
+- Utiliser Bootstrap 5 pour une interface moderne.
+- Utiliser JavaScript vanilla, sans framework JavaScript supplémentaire.
+- Ne pas utiliser React, Angular, Vue.js ou Node.js.
+- Ne pas utiliser de microservices.
+- Ne pas utiliser Docker obligatoirement.
+- Éviter les bibliothèques inutiles.
+- Privilégier les fonctions Python simples.
+- Éviter les classes et abstractions complexes lorsqu'elles ne sont pas nécessaires.
+
+Le code doit être propre, lisible, commenté lorsque nécessaire et organisé en petits modules.
+
+## 3. Architecture simple du projet
+
+Organiser le projet de manière claire :
+
+```text
+application/
+│
+├── app.py
+├── config.py
+├── models.py
+├── requirements.txt
+├── .env
+│
+├── routes/
+│   ├── clients.py
+│   ├── documents.py
+│   ├── email_lists.py
+│   └── campaigns.py
+│
+├── services/
+│   ├── email_service.py
+│   ├── txt_parser.py
+│   ├── encryption.py
+│   └── pdf_service.py
+│
+├── templates/
+│   ├── base.html
+│   ├── dashboard.html
+│   ├── clients.html
+│   ├── client_profile.html
+│   ├── email_lists.html
+│   ├── documents.html
+│   ├── email_templates.html
+│   ├── campaigns.html
+│   └── history.html
+│
+├── static/
+│   ├── css/
+│   │   └── style.css
+│   └── js/
+│       └── main.js
+│
+├── uploads/
+│   └── clients/
+│
+└── database/
+    └── application.db
+```
+
+Ne pas créer des fichiers ou des dossiers supplémentaires sans nécessité.
+
+## 4. Gestion des clients
+
+Créer une page « Clients » permettant à l'administrateur de gérer plusieurs clients.
+
+### Interface
+
+Ajouter :
+- Bouton Ajouter un client.
+- Liste des clients.
+- Barre de recherche.
+- Bouton Voir le profil.
+- Bouton Modifier.
+- Bouton Supprimer avec confirmation.
+- Bouton Configurer Gmail.
+- Bouton Gérer les documents.
+- Bouton Gérer les modèles d'emails.
+
+### Informations du client
+
+Chaque client doit posséder :
+
+- Nom.
+- Prénom.
+- Email personnel facultatif.
+- Adresse Gmail expéditrice.
+- Mot de passe d'application Gmail.
+- Objet des emails.
+- Corps du message.
+- Signature.
+- Langue.
+- Documents PDF.
+- Listes d'emails d'employeurs.
+- Historique des candidatures.
+
+### Formulaire d'ajout
+
+Lorsque l'administrateur clique sur « Ajouter un client », ouvrir un formulaire avec les champs suivants :
+
+**Informations personnelles**
+- Nom.
+- Prénom.
+- Email personnel.
+
+**Configuration Gmail**
+- Adresse Gmail.
+- Mot de passe d'application Gmail.
+
+**Configuration des emails**
+- Objet.
+- Corps du message.
+- Signature.
+- Langue.
+
+Ajouter un bouton « Tester la connexion Gmail » et un bouton « Enregistrer le client ».
+
+Tous les paramètres doivent être associés au client concerné.
+
+## 5. Configuration Gmail et SMTP
+
+Chaque client doit pouvoir utiliser son propre compte Gmail pour envoyer ses candidatures.
+
+### Paramètres SMTP
+
+- Serveur : smtp.gmail.com
+- Port : 587
+- Protocole : STARTTLS
+- Authentification : Gmail + App Password.
+
+### Fonctionnement
+
+L'administrateur doit pouvoir saisir manuellement :
+
+1. L'adresse Gmail du client.
+2. Son mot de passe d'application Gmail.
+
+Le mot de passe doit être :
+- Masqué pendant la saisie.
+- Chiffré avec Fernet avant stockage.
+- Déchiffré uniquement côté serveur au moment de l'authentification SMTP.
+- Jamais affiché en clair après enregistrement.
+- Jamais envoyé au frontend dans une réponse API.
+- Jamais enregistré dans les logs.
+
+La clé de chiffrement doit être conservée dans `.env` et ne doit jamais être intégrée au code source.
+
+Ajouter :
+- Tester la connexion.
+- Enregistrer les paramètres.
+- Modifier les identifiants.
+- Afficher le statut de connexion.
+
+Statuts possibles :
+- Non configuré.
+- Connexion réussie.
+- Échec de connexion.
+
+Ne pas demander le mot de passe Gmail personnel. Utiliser exclusivement un App Password.
+
+## 6. Gestion des documents PDF
+
+Chaque client possède son propre espace documentaire.
+
+Permettre d'importer plusieurs fichiers PDF :
+
+- CV.
+- Lettre de motivation.
+- Diplômes.
+- Attestations.
+- Certificats.
+- Autres documents.
+
+Fonctionnalités :
+
+- Importer plusieurs PDF.
+- Afficher les fichiers.
+- Consulter les documents.
+- Supprimer un document.
+- Remplacer un document.
+- Renommer un document.
+- Sélectionner les pièces jointes pour chaque candidature.
+
+Lors de l'envoi d'une candidature, seuls les documents sélectionnés doivent être joints.
+
+Prévoir des pièces jointes par défaut configurables pour chaque client.
+
+Les fichiers doivent être stockés dans des dossiers indépendants par client.
+
+## 7. Importation des adresses email des Arbeitgeber depuis un fichier TXT
+
+**C'est une fonctionnalité essentielle du projet.**
+
+Je possède des fichiers `.txt` contenant parfois plusieurs centaines ou milliers d'adresses email d'employeurs allemands (Arbeitgeber).
+
+Je veux pouvoir importer directement ces fichiers dans la plateforme pour récupérer automatiquement toutes les adresses email.
+
+### 7.1 Importation
+
+Créer une page intitulée « Listes d'emails ».
+
+Ajouter un bouton :
+
+« Importer un fichier TXT »
+
+Permettre de sélectionner un fichier `.txt` depuis l'ordinateur.
+
+Exemple de fichier :
+
+```text
+bewerbung@firma1.de
+info@firma2.de
+personal@firma3.de
+karriere@firma4.de
+kontakt@firma5.de
+```
+
+Le système doit aussi accepter les formats suivants :
+
+```text
+Email: bewerbung@firma1.de
+Email: info@firma2.de
+Kontakt: personal@firma3.de
+
+karriere@firma4.de; kontakt@firma5.de
+```
+
+### 7.2 Extraction automatique
+
+Développer un script Python simple utilisant les expressions régulières (`re`) pour :
+
+- Lire le fichier TXT.
+- Extraire toutes les adresses email.
+- Reconnaître les adresses même si elles sont entourées de texte.
+- Supprimer les espaces inutiles.
+- Éliminer les doublons.
+- Vérifier le format des adresses.
+- Ignorer les lignes vides.
+- Gérer les caractères spéciaux.
+- Conserver une seule occurrence de chaque adresse.
+
+Ne pas supposer qu'une adresse est réellement active simplement parce que son format est valide.
+
+### 7.3 Résultat de l'importation
+
+Après importation, afficher un tableau :
+
+| Email | Statut | Sélection |
+|---|---|---|
+| bewerbung@firma1.de | Valide | Oui |
+| info@firma2.de | Valide | Oui |
+| test-invalide | Invalide | Non |
+
+Afficher également :
+
+- Nombre total d'adresses détectées.
+- Nombre d'adresses valides.
+- Nombre d'adresses invalides.
+- Nombre de doublons supprimés.
+- Nombre d'adresses sélectionnées.
+
+### 7.4 Gestion des adresses
+
+Ajouter les fonctionnalités :
+
+- Tout sélectionner.
+- Tout désélectionner.
+- Sélection individuelle.
+- Supprimer une adresse.
+- Ajouter manuellement une adresse.
+- Modifier une adresse.
+- Rechercher une adresse.
+- Filtrer les adresses.
+- Exporter la liste en TXT.
+
+### 7.5 Gestion des listes
+
+Permettre d'enregistrer plusieurs listes pour chaque client.
+
+Chaque liste doit contenir :
+
+- Nom de la liste.
+- Nom du fichier original.
+- Date d'importation.
+- Nombre total d'emails.
+- Nombre d'emails valides.
+- Nombre d'emails déjà contactés.
+- Nombre d'emails restants.
+
+Exemple :
+
+- Liste Allemagne - Pflege.
+- Liste Allemagne - Krankenhäuser.
+- Liste Allemagne - Seniorenheim.
+- Liste Allemagne - Ausbildung.
+
+Chaque liste doit être indépendante et associée à un seul client.
+
+## 8. Personnalisation des modèles d'emails
+
+Créer une page « Modèles d'emails ».
+
+Chaque client doit pouvoir posséder ses propres modèles.
+
+Paramètres :
+
+- Objet.
+- Corps du message.
+- Signature.
+- Langue.
+- Pièces jointes par défaut.
+
+Langues :
+- Allemand.
+- Français.
+- Anglais.
+
+Prévoir les variables dynamiques :
+
+```text
+{{client_name}}
+{{company_name}}
+{{recruiter_name}}
+{{job_title}}
+{{recipient_email}}
+```
+
+Exemple :
+
+**Objet :** Bewerbung um eine Stelle als {{job_title}}
+
+**Corps :**
+
+Sehr geehrte Damen und Herren,
+
+hiermit möchte ich mich um die Stelle als {{job_title}} in Ihrem Unternehmen bewerben.
+
+Anbei finden Sie meinen Lebenslauf sowie meine Bewerbungsunterlagen.
+
+Ich freue mich auf Ihre Rückmeldung.
+
+Mit freundlichen Grüßen
+
+{{client_name}}
+
+Ajouter une prévisualisation avant l'envoi.
+
+Permettre de modifier les modèles sans modifier le code Python.
+
+## 9. Gestion des campagnes d'envoi
+
+Créer une page « Campagnes ».
+
+L'administrateur doit pouvoir créer une campagne pour un client précis.
+
+### Étape 1 : Sélection du client
+
+Sélectionner un client enregistré.
+
+La plateforme doit automatiquement récupérer sa configuration Gmail et ses documents.
+
+### Étape 2 : Sélection de la liste
+
+Choisir une liste TXT précédemment importée.
+
+Afficher les adresses disponibles.
+
+Permettre de sélectionner les destinataires à contacter.
+
+Ne pas sélectionner automatiquement les adresses déjà contactées, sauf demande explicite de l'administrateur.
+
+### Étape 3 : Configuration de la candidature
+
+Sélectionner :
+
+- Le modèle d'email.
+- L'objet.
+- La langue.
+- Les documents PDF.
+- Les pièces jointes.
+
+### Étape 4 : Prévisualisation
+
+Avant l'envoi, afficher :
+
+- Le compte Gmail expéditeur.
+- Le nombre de destinataires.
+- Le contenu de l'email.
+- L'objet.
+- Les documents joints.
+
+Ajouter un bouton « Confirmer et démarrer la campagne ».
+
+### Étape 5 : Envoi
+
+Pour chaque destinataire :
+
+1. Récupérer l'adresse email.
+2. Préparer le message personnalisé.
+3. Utiliser le compte Gmail du client.
+4. Ajouter les PDF sélectionnés.
+5. Envoyer l'email.
+6. Enregistrer le résultat.
+7. Passer au destinataire suivant.
+
+Utiliser `smtplib` et `email.message.EmailMessage`.
+
+Prévoir :
+- Un délai configurable entre les emails.
+- Une limite d'envoi configurable.
+- Une pause de campagne.
+- Une reprise de campagne.
+- Un arrêt de campagne.
+- Une gestion des erreurs.
+- Une prévention des envois en double.
+
+Respecter les limites d'envoi de Gmail et les règles applicables aux communications professionnelles. Ne pas chercher à contourner les protections anti-spam.
+
+Ne jamais envoyer une campagne sans validation explicite de l'administrateur.
+
+## 10. Historique des candidatures
+
+Créer une page « Historique ».
+
+Afficher un tableau avec :
+
+- Client.
+- Adresse Gmail expéditrice.
+- Email destinataire.
+- Entreprise.
+- Date d'envoi.
+- Objet.
+- Documents joints.
+- Statut.
+
+Statuts :
+
+- En attente.
+- Envoyé.
+- Échec.
+- Ignoré.
+
+Ajouter des filtres :
+
+- Par client.
+- Par date.
+- Par campagne.
+- Par statut.
+- Par adresse email.
+
+Permettre de consulter les erreurs d'envoi.
+
+Ne jamais afficher les mots de passe dans l'historique.
+
+## 11. Dashboard principal
+
+Créer un tableau de bord avec les indicateurs suivants :
+
+- Nombre total de clients.
+- Nombre total d'adresses email importées.
+- Nombre d'adresses restantes.
+- Nombre total de candidatures envoyées.
+- Nombre de candidatures réussies.
+- Nombre d'échecs.
+- Nombre de campagnes en cours.
+
+Ajouter des graphiques simples si cela apporte une réelle valeur.
+
+Afficher également les dernières activités.
+
+## 12. Base de données SQLite
+
+Utiliser Flask-SQLAlchemy.
+
+Créer les tables suivantes :
+
+### clients
+- id
+- first_name
+- last_name
+- personal_email
+- created_at
+
+### client_email_settings
+- id
+- client_id
+- gmail_address
+- encrypted_app_password
+- smtp_status
+
+### client_documents
+- id
+- client_id
+- filename
+- file_path
+- category
+- created_at
+
+### email_templates
+- id
+- client_id
+- name
+- subject
+- body
+- signature
+- language
+
+### email_lists
+- id
+- client_id
+- name
+- original_filename
+- created_at
+
+### employer_emails
+- id
+- client_id
+- list_id
+- email
+- status
+- contacted_at
+
+### campaigns
+- id
+- client_id
+- list_id
+- template_id
+- name
+- status
+- created_at
+
+### applications
+- id
+- client_id
+- campaign_id
+- recipient_email
+- subject
+- status
+- error_message
+- sent_at
+
+### application_attachments
+- id
+- application_id
+- document_id
+
+Ajouter les clés étrangères et les relations nécessaires.
+
+Prévoir des contraintes d'unicité pour éviter les doublons dans une même liste.
+
+## 13. Sécurité
+
+La sécurité doit être intégrée dès le début.
+
+Mettre en place :
+
+- Authentification administrateur.
+- Protection des routes.
+- Protection CSRF avec Flask-WTF.
+- Chiffrement des App Passwords.
+- Validation des fichiers importés.
+- Protection contre les injections SQL grâce à SQLAlchemy.
+- Isolation des données par client.
+- Contrôle des accès aux documents.
+- Protection des variables d'environnement.
+- Gestion sécurisée des sessions.
+
+Les fichiers d'un client ne doivent jamais être accessibles depuis le profil d'un autre client.
+
+Ne jamais exposer les identifiants Gmail dans le frontend.
+
+## 14. Interface graphique
+
+Créer une interface moderne, simple et professionnelle.
+
+Utiliser Bootstrap 5.
+
+Prévoir une barre latérale avec :
+
+1. Dashboard.
+2. Clients.
+3. Documents PDF.
+4. Listes d'emails.
+5. Modèles d'emails.
+6. Campagnes.
+7. Historique.
+8. Paramètres.
+
+L'interface doit être responsive et facile à comprendre.
+
+Utiliser :
+- Des tableaux.
+- Des formulaires simples.
+- Des fenêtres de confirmation.
+- Des indicateurs de statut.
+- Des notifications de succès et d'erreur.
+- Des boutons clairement identifiés.
+
+Éviter les animations inutiles et les interfaces trop complexes.
+
+## 15. Organisation du code et simplicité
+
+Cette partie est particulièrement importante.
+
+Je veux un code simple et facile à comprendre.
+
+Règles obligatoires :
+
+- Utiliser des fonctions Python courtes.
+- Éviter les classes inutiles.
+- Éviter les abstractions excessives.
+- Ne pas multiplier les fichiers sans raison.
+- Éviter les dépendances inutiles.
+- Éviter les architectures complexes.
+- Utiliser des noms de fonctions et de variables explicites.
+- Ajouter des commentaires uniquement lorsque nécessaires.
+- Réutiliser les fonctions existantes.
+- Centraliser la configuration.
+- Séparer simplement les routes, les modèles et les services.
+
+Privilégier une solution qui fonctionne réellement plutôt qu'une architecture sophistiquée.
+
+## 16. Dépendances Python
+
+Créer un fichier `requirements.txt` avec uniquement les bibliothèques nécessaires.
+
+Exemple :
+
+```text
+Flask
+Flask-SQLAlchemy
+Flask-WTF
+email-validator
+cryptography
+python-dotenv
+PyMuPDF
+```
+
+Ne pas installer de bibliothèques supplémentaires sans justification.
+
+Les modules `smtplib`, `email`, `re`, `pathlib`, `sqlite3` et `os` sont déjà inclus dans Python.
+
+## 17. Tests obligatoires
+
+Tester les fonctionnalités suivantes :
+
+1. Création de plusieurs clients.
+2. Configuration de deux comptes Gmail différents.
+3. Chiffrement des App Passwords.
+4. Test de connexion SMTP.
+5. Importation de plusieurs PDF.
+6. Importation d'un fichier TXT contenant 500 adresses email.
+7. Extraction correcte des adresses.
+8. Suppression des doublons.
+9. Identification des adresses invalides.
+10. Enregistrement de plusieurs listes.
+11. Sélection des destinataires.
+12. Prévisualisation des emails.
+13. Sélection des documents PDF.
+14. Envoi individuel.
+15. Création d'une campagne.
+16. Enregistrement de l'historique.
+17. Isolation des données entre clients.
+
+Pour les tests d'envoi, utiliser d'abord un environnement de test ou une adresse de test avant tout envoi réel.
+
+## 18. Instructions de développement autonome
+
+Tu dois développer directement l'application.
+
+Procéder dans cet ordre :
+
+**Phase 1 : Analyse**
+- Examiner le projet existant.
+- Identifier les fichiers et les fonctionnalités.
+- Vérifier l'environnement Python.
+- Identifier les éventuelles fonctionnalités déjà opérationnelles.
+
+**Phase 2 : Développement**
+- Mettre en place la base SQLite.
+- Développer la gestion des clients.
+- Développer la configuration Gmail.
+- Développer la gestion des PDF.
+- Développer l'importation TXT.
+- Développer l'extraction des emails.
+- Développer les modèles d'emails.
+- Développer les campagnes.
+- Développer l'historique.
+- Créer les interfaces graphiques.
+
+**Phase 3 : Tests**
+- Tester chaque fonctionnalité.
+- Corriger les erreurs.
+- Vérifier l'isolation des clients.
+- Vérifier le fonctionnement SMTP.
+
+**Phase 4 : Livraison**
+- Fournir le projet fonctionnel.
+- Fournir `requirements.txt`.
+- Fournir `.env.example` sans aucun secret.
+- Fournir les instructions d'installation.
+- Fournir les instructions de lancement.
+- Fournir un rapport des fonctionnalités terminées.
+
+Ne pas te contenter de générer une maquette ou de donner des exemples de code.
+
+Tu dois réellement créer et modifier les fichiers du projet.
+
+Ne pas supprimer les fonctionnalités existantes sans nécessité.
+
+Si une fonctionnalité est déjà opérationnelle, la conserver et l'améliorer si nécessaire.
+
+## 19. Résultat final attendu
+
+Je veux une application web complète permettant :
+
+- De créer et gérer plusieurs clients.
+- De configurer une adresse Gmail et un App Password pour chaque client.
+- D'importer les documents PDF de chaque client.
+- De personnaliser les modèles d'emails.
+- D'importer des fichiers TXT contenant des centaines d'adresses email d'Arbeitgeber.
+- D'extraire automatiquement les adresses email.
+- De supprimer les doublons et les adresses invalides.
+- De créer plusieurs listes d'employeurs.
+- De sélectionner les destinataires.
+- De préparer des candidatures personnalisées.
+- D'envoyer les candidatures individuellement ou en campagne.
+- De consulter l'historique complet des envois.
+
+**PRIORITÉ ABSOLUE :** Simplicité du code, fonctionnement réel de toutes les fonctionnalités, sécurité des identifiants Gmail et indépendance totale des données de chaque client.

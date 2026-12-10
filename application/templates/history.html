@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% block title %}Historique{% endblock %}
+{% block page_title %}Historique des candidatures{% endblock %}
+
+{% block content %}
+<div class="card mb-3">
+  <div class="card-body">
+    <form method="get" class="row g-2 align-items-end">
+      <div class="col-md-2">
+        <label class="form-label small mb-1">Client</label>
+        <select name="client_id" class="form-select form-select-sm">
+          <option value="">Tous</option>
+          {% for c in clients %}
+            <option value="{{ c.id }}" {% if filters.client_id == c.id %}selected{% endif %}>{{ c.full_name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small mb-1">Campagne</label>
+        <select name="campaign_id" class="form-select form-select-sm">
+          <option value="">Toutes</option>
+          {% for camp in campaigns %}
+            <option value="{{ camp.id }}" {% if filters.campaign_id == camp.id %}selected{% endif %}>{{ camp.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small mb-1">Statut</label>
+        <select name="status" class="form-select form-select-sm">
+          <option value="">Tous</option>
+          <option value="sent" {% if filters.status == 'sent' %}selected{% endif %}>Envoyé</option>
+          <option value="failed" {% if filters.status == 'failed' %}selected{% endif %}>Échec</option>
+          <option value="pending" {% if filters.status == 'pending' %}selected{% endif %}>En attente</option>
+          <option value="skipped" {% if filters.status == 'skipped' %}selected{% endif %}>Ignoré</option>
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small mb-1">Date</label>
+        <input type="date" name="date" class="form-control form-control-sm" value="{{ filters.date }}" />
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small mb-1">Adresse email</label>
+        <input type="text" name="email" class="form-control form-control-sm" value="{{ filters.email }}" placeholder="Rechercher..." />
+      </div>
+      <div class="col-md-2 d-flex gap-1">
+        <button type="submit" class="btn btn-primary btn-sm flex-grow-1">Filtrer</button>
+        <a href="{{ url_for('campaigns.history') }}" class="btn btn-outline-secondary btn-sm">Reset</a>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-body p-0">
+    {% if applications %}
+      <div class="table-responsive">
+        <table class="table table-hover mb-0">
+          <thead>
+            <tr>
+              <th>Client</th>
+              <th>Gmail expéditeur</th>
+              <th>Destinataire</th>
+              <th>Entreprise</th>
+              <th>Date d'envoi</th>
+              <th>Objet</th>
+              <th>Documents joints</th>
+              <th>Statut</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in applications %}
+              <tr>
+                <td class="fw-medium">{{ item.client.full_name }}</td>
+                <td class="small">{{ item.sender_email or '—' }}</td>
+                <td class="fw-medium">{{ item.recipient_email }}</td>
+                <td class="small text-muted">{{ item.company_name or '—' }}</td>
+                <td class="small text-muted">
+                  {{ (item.sent_at or item.created_at).strftime('%d/%m/%Y %H:%M') }}
+                </td>
+                <td class="small text-truncate" style="max-width: 220px;">{{ item.subject }}</td>
+                <td class="small">
+                  {% if item.attachments %}
+                    {% for att in item.attachments %}
+                      <span class="badge text-bg-light border">{{ att.document.filename if att.document else 'PDF' }}</span>
+                    {% endfor %}
+                  {% else %}
+                    <span class="text-muted">Aucun</span>
+                  {% endif %}
+                </td>
+                <td>
+                  {% if item.status == 'sent' %}
+                    <span class="badge text-bg-success">Envoyé</span>
+                  {% elif item.status == 'failed' %}
+                    <span class="badge text-bg-danger">Échec</span>
+                    {% if item.error_message %}
+                      <button
+                        type="button"
+                        class="btn btn-link btn-sm text-danger p-0 ms-1"
+                        data-bs-toggle="modal"
+                        data-bs-target="#errModal{{ item.id }}"
+                        title="Voir l'erreur"
+                      >
+                        <i class="bi bi-exclamation-circle"></i>
+                      </button>
+                    {% endif %}
+                  {% elif item.status == 'skipped' %}
+                    <span class="badge text-bg-secondary">Ignoré</span>
+                  {% else %}
+                    <span class="badge text-bg-warning">En attente</span>
+                  {% endif %}
+                </td>
+              </tr>
+
+              {% if item.error_message %}
+              <div class="modal fade" id="errModal{{ item.id }}" tabindex="-1">
+                <div class="modal-dialog">
+                  <div class="modal-content">
+                    <div class="modal-header">
+                      <h6 class="modal-title text-danger">Détail de l'erreur d'envoi</h6>
+                      <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                      <div class="small text-muted mb-2">Destinataire : <strong>{{ item.recipient_email }}</strong></div>
+                      <div class="alert alert-danger mb-0 small">{{ item.error_message }}</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              {% endif %}
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="p-4 text-center text-muted small">
+        Aucune candidature trouvée dans l'historique.
+      </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

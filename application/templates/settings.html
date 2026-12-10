@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}Paramètres{% endblock %}
+{% block page_title %}Paramètres de la plateforme{% endblock %}
+
+{% block content %}
+<div class="row g-3">
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header bg-white fw-semibold">
+        <i class="bi bi-sliders me-2 text-primary"></i>Paramètres d'envoi par défaut
+      </div>
+      <div class="card-body">
+        <form method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+          <div class="mb-3">
+            <label class="form-label">Délai par défaut entre deux emails (secondes)</label>
+            <input type="number" name="default_delay" class="form-control" value="{{ default_delay }}" min="0" max="300" />
+            <div class="form-text">Un délai de 5 à 15 secondes aide à respecter les limites Gmail.</div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Limite d'envoi par défaut par campagne</label>
+            <input type="number" name="default_limit" class="form-control" value="{{ default_limit }}" min="1" max="500" />
+          </div>
+          <div class="form-check form-switch mb-4">
+            <input
+              class="form-check-input"
+              type="checkbox"
+              name="smtp_dry_run"
+              id="dryRunSwitch"
+              {% if smtp_dry_run %}checked{% endif %}
+            />
+            <label class="form-check-label" for="dryRunSwitch">
+              Mode simulation SMTP (tester les campagnes sans envoyer de vrais emails)
+            </label>
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm">
+            <i class="bi bi-save me-1"></i> Enregistrer
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header bg-white fw-semibold">
+        <i class="bi bi-shield-check me-2 text-success"></i>Sécurité et infrastructure
+      </div>
+      <div class="card-body">
+        <ul class="list-group list-group-flush small">
+          <li class="list-group-item d-flex justify-content-between px-0">
+            <span>Serveur SMTP configuré</span>
+            <strong>{{ smtp_server }}:{{ smtp_port }} (STARTTLS)</strong>
+          </li>
+          <li class="list-group-item d-flex justify-content-between px-0">
+            <span>Chiffrement Fernet (App Passwords)</span>
+            {% if fernet_configured %}
+              <span class="badge text-bg-success">Actif (.env)</span>
+            {% else %}
+              <span class="badge text-bg-danger">Clé manquante</span>
+            {% endif %}
+          </li>
+          <li class="list-group-item d-flex justify-content-between px-0">
+            <span>Protection CSRF (Flask-WTF)</span>
+            <span class="badge text-bg-success">Activée</span>
+          </li>
+          <li class="list-group-item d-flex justify-content-between px-0">
+            <span>Compte administrateur actif</span>
+            <strong>{{ admin_username }}</strong>
+          </li>
+          <li class="list-group-item d-flex justify-content-between px-0">
+            <span>Base de données</span>
+            <strong>SQLite (application/database/application.db)</strong>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

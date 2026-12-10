@@ -1,0 +1,392 @@
+{% extends "base.html" %}
+{% block title %}Listes d'emails{% endblock %}
+{% block page_title %}Listes d'emails (Arbeitgeber){% endblock %}
+
+{% block topbar_actions %}
+  {% if selected_client %}
+    <button
+      type="button"
+      class="btn btn-primary btn-sm"
+      data-bs-toggle="modal"
+      data-bs-target="#importTxtModal"
+    >
+      <i class="bi bi-file-earmark-arrow-up me-1"></i> Importer un fichier TXT
+    </button>
+  {% endif %}
+{% endblock %}
+
+{% block content %}
+<div class="card mb-3">
+  <div class="card-body py-2">
+    <form method="get" class="row g-2 align-items-center">
+      <div class="col-md-5">
+        <label class="form-label small fw-semibold mb-1">Client actif</label>
+        <select name="client_id" class="form-select form-select-sm" onchange="this.form.submit()">
+          {% for c in clients %}
+            <option value="{{ c.id }}" {% if selected_client and selected_client.id == c.id %}selected{% endif %}>
+              {{ c.full_name }}
+            </option>
+          {% endfor %}
+        </select>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% if not selected_client %}
+  <div class="alert alert-info">
+    Créez d'abord un client pour importer ses listes d'adresses email d'employeurs.
+  </div>
+{% else %}
+  <div class="row g-3">
+    <!-- Colonne gauche : listes enregistrées pour le client -->
+    <div class="col-lg-4">
+      <div class="card">
+        <div class="card-header bg-white fw-semibold d-flex justify-content-between align-items-center">
+          <span>Listes de {{ selected_client.full_name }}</span>
+          <span class="badge text-bg-primary">{{ lists_with_stats|length }}</span>
+        </div>
+        <div class="list-group list-group-flush">
+          {% if lists_with_stats %}
+            {% for item in lists_with_stats %}
+              {% set lst = item.list %}
+              {% set st = item.stats %}
+              <div class="list-group-item {% if active_list and active_list.id == lst.id %}bg-light border-start border-4 border-primary{% endif %}">
+                <div class="d-flex justify-content-between align-items-start">
+                  <a
+                    href="{{ url_for('email_lists.list_email_lists', client_id=selected_client.id, list_id=lst.id) }}"
+                    class="text-decoration-none text-dark flex-grow-1"
+                  >
+                    <div class="fw-semibold">{{ lst.name }}</div>
+                    <div class="small text-muted">
+                      {{ lst.original_filename or 'Import TXT' }} · {{ lst.created_at.strftime('%d/%m/%Y') }}
+                    </div>
+                    <div class="small mt-1">
+                      <span class="badge text-bg-success">{{ st.valid_remaining }} restantes</span>
+                      <span class="badge text-bg-info">{{ st.contacted }} contactées</span>
+                      {% if st.invalid %}
+                        <span class="badge text-bg-danger">{{ st.invalid }} invalides</span>
+                      {% endif %}
+                    </div>
+                  </a>
+                  <form
+                    method="post"
+                    action="{{ url_for('email_lists.delete_email_list', list_id=lst.id) }}"
+                    onsubmit="return confirm('Supprimer cette liste et toutes ses adresses ?');"
+                  >
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                    <button type="submit" class="btn btn-sm btn-link text-danger p-1" title="Supprimer la liste">
+                      <i class="bi bi-trash"></i>
+                    </button>
+                  </form>
+                </div>
+              </div>
+            {% endfor %}
+          {% else %}
+            <div class="p-3 text-muted small">
+              Aucune liste importée pour ce client. Cliquez sur « Importer un fichier TXT ».
+            </div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    <!-- Colonne droite : détail et gestion des adresses de la liste active -->
+    <div class="col-lg-8">
+      {% if active_list and active_stats %}
+        <!-- Statistiques d'importation -->
+        <div class="row g-2 mb-3">
+          <div class="col-6 col-md">
+            <div class="card p-2 text-center">
+              <div class="small text-muted">Détectées</div>
+              <div class="fw-bold fs-5">{{ active_stats.total_detected }}</div>
+            </div>
+          </div>
+          <div class="col-6 col-md">
+            <div class="card p-2 text-center">
+              <div class="small text-muted">Valides</div>
+              <div class="fw-bold fs-5 text-success">{{ active_stats.valid_total }}</div>
+            </div>
+          </div>
+          <div class="col-6 col-md">
+            <div class="card p-2 text-center">
+              <div class="small text-muted">Invalides</div>
+              <div class="fw-bold fs-5 text-danger">{{ active_stats.invalid }}</div>
+            </div>
+          </div>
+          <div class="col-6 col-md">
+            <div class="card p-2 text-center">
+              <div class="small text-muted">Doublons suppr.</div>
+              <div class="fw-bold fs-5 text-warning">{{ active_stats.duplicates_removed }}</div>
+            </div>
+          </div>
+          <div class="col-12 col-md">
+            <div class="card p-2 text-center">
+              <div class="small text-muted">Sélectionnées</div>
+              <div class="fw-bold fs-5 text-primary">{{ active_stats.selected }}</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header bg-white">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+              <h6 class="mb-0 fw-semibold">{{ active_list.name }}</h6>
+              <div class="d-flex flex-wrap gap-1">
+                <form method="post" action="{{ url_for('email_lists.select_all_emails', list_id=active_list.id) }}" class="d-inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                  <input type="hidden" name="action" value="select_all" />
+                  <button type="submit" class="btn btn-outline-primary btn-sm">Tout sélectionner</button>
+                </form>
+                <form method="post" action="{{ url_for('email_lists.select_all_emails', list_id=active_list.id) }}" class="d-inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                  <input type="hidden" name="action" value="deselect_all" />
+                  <button type="submit" class="btn btn-outline-secondary btn-sm">Tout désélectionner</button>
+                </form>
+                <button
+                  type="button"
+                  class="btn btn-outline-success btn-sm"
+                  data-bs-toggle="modal"
+                  data-bs-target="#addManualEmailModal"
+                >
+                  <i class="bi bi-plus-lg"></i> Ajouter
+                </button>
+                <a
+                  href="{{ url_for('email_lists.export_email_list', list_id=active_list.id) }}"
+                  class="btn btn-outline-dark btn-sm"
+                >
+                  <i class="bi bi-download me-1"></i> Exporter TXT
+                </a>
+              </div>
+            </div>
+
+            <!-- Recherche et filtres -->
+            <form method="get" class="row g-2">
+              <input type="hidden" name="client_id" value="{{ selected_client.id }}" />
+              <input type="hidden" name="list_id" value="{{ active_list.id }}" />
+              <div class="col-md-6">
+                <input
+                  type="text"
+                  name="q"
+                  class="form-control form-control-sm"
+                  value="{{ search_q }}"
+                  placeholder="Rechercher une adresse ou entreprise..."
+                />
+              </div>
+              <div class="col-md-4">
+                <select name="status" class="form-select form-select-sm" onchange="this.form.submit()">
+                  <option value="all" {% if status_filter == 'all' %}selected{% endif %}>Tous les statuts</option>
+                  <option value="valid" {% if status_filter == 'valid' %}selected{% endif %}>Valides (restantes)</option>
+                  <option value="contacted" {% if status_filter == 'contacted' %}selected{% endif %}>Déjà contactées</option>
+                  <option value="invalid" {% if status_filter == 'invalid' %}selected{% endif %}>Invalides</option>
+                  <option value="selected" {% if status_filter == 'selected' %}selected{% endif %}>Sélectionnées</option>
+                </select>
+              </div>
+              <div class="col-md-2">
+                <button type="submit" class="btn btn-sm btn-primary w-100">Filtrer</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="card-body p-0">
+            {% if emails %}
+              <div class="table-responsive" style="max-height: 520px; overflow-y: auto;">
+                <table class="table table-hover table-sm mb-0">
+                  <thead class="sticky-top">
+                    <tr>
+                      <th>Email</th>
+                      <th>Entreprise</th>
+                      <th>Statut</th>
+                      <th>Sélection</th>
+                      <th class="text-end">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {% for item in emails %}
+                      <tr>
+                        <td class="fw-medium">{{ item.email }}</td>
+                        <td class="small text-muted">{{ item.company_name or '—' }}</td>
+                        <td>
+                          {% if item.status == 'valid' %}
+                            <span class="badge text-bg-success">Valide</span>
+                          {% elif item.status == 'contacted' %}
+                            <span class="badge text-bg-info">Contacté</span>
+                          {% else %}
+                            <span class="badge text-bg-danger">Invalide</span>
+                          {% endif %}
+                        </td>
+                        <td>
+                          <form
+                            method="post"
+                            action="{{ url_for('email_lists.toggle_email_selection', list_id=active_list.id, email_id=item.id) }}"
+                            class="d-inline"
+                          >
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                            <button
+                              type="submit"
+                              class="btn btn-sm py-0 px-2 {% if item.is_selected %}btn-primary{% else %}btn-outline-secondary{% endif %}"
+                            >
+                              {% if item.is_selected %}Oui{% else %}Non{% endif %}
+                            </button>
+                          </form>
+                        </td>
+                        <td class="text-end">
+                          <button
+                            type="button"
+                            class="btn btn-sm btn-link text-secondary p-0 me-2"
+                            data-bs-toggle="modal"
+                            data-bs-target="#editEmailModal{{ item.id }}"
+                            title="Modifier"
+                          >
+                            <i class="bi bi-pencil"></i>
+                          </button>
+                          <form
+                            method="post"
+                            action="{{ url_for('email_lists.delete_email_entry', list_id=active_list.id, email_id=item.id) }}"
+                            class="d-inline"
+                            onsubmit="return confirm('Supprimer cette adresse ?');"
+                          >
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                            <button type="submit" class="btn btn-sm btn-link text-danger p-0" title="Supprimer">
+                              <i class="bi bi-trash"></i>
+                            </button>
+                          </form>
+                        </td>
+                      </tr>
+
+                      <!-- Modal modifier adresse -->
+                      <div class="modal fade" id="editEmailModal{{ item.id }}" tabindex="-1">
+                        <div class="modal-dialog modal-sm">
+                          <div class="modal-content">
+                            <form
+                              method="post"
+                              action="{{ url_for('email_lists.edit_email_entry', list_id=active_list.id, email_id=item.id) }}"
+                            >
+                              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                              <div class="modal-header">
+                                <h6 class="modal-title">Modifier l'adresse</h6>
+                                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                              </div>
+                              <div class="modal-body">
+                                <div class="mb-2">
+                                  <label class="form-label small">Email</label>
+                                  <input type="text" name="email" class="form-control form-control-sm" value="{{ item.email }}" required />
+                                </div>
+                                <div class="mb-2">
+                                  <label class="form-label small">Entreprise</label>
+                                  <input type="text" name="company_name" class="form-control form-control-sm" value="{{ item.company_name or '' }}" />
+                                </div>
+                              </div>
+                              <div class="modal-footer">
+                                <button type="submit" class="btn btn-primary btn-sm">Enregistrer</button>
+                              </div>
+                            </form>
+                          </div>
+                        </div>
+                      </div>
+                    {% endfor %}
+                  </tbody>
+                </table>
+              </div>
+            {% else %}
+              <div class="p-4 text-center text-muted small">
+                Aucune adresse ne correspond à vos filtres.
+              </div>
+            {% endif %}
+          </div>
+        </div>
+      {% else %}
+        <div class="card p-4 text-center text-muted">
+          <i class="bi bi-file-earmark-text fs-1 mb-2"></i>
+          <p class="mb-2">Importez un fichier <strong>.txt</strong> contenant vos adresses d'employeurs (Arbeitgeber).</p>
+          <div>
+            <button
+              type="button"
+              class="btn btn-primary btn-sm"
+              data-bs-toggle="modal"
+              data-bs-target="#importTxtModal"
+            >
+              Importer un fichier TXT
+            </button>
+          </div>
+        </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Modal Importer un fichier TXT -->
+  <div class="modal fade" id="importTxtModal" tabindex="-1">
+    <div class="modal-dialog">
+      <div class="modal-content">
+        <form
+          method="post"
+          action="{{ url_for('email_lists.import_txt_list') }}"
+          enctype="multipart/form-data"
+        >
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+          <input type="hidden" name="client_id" value="{{ selected_client.id }}" />
+          <div class="modal-header">
+            <h5 class="modal-title">Importer un fichier TXT</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body">
+            <div class="mb-3">
+              <label class="form-label">Nom de la liste</label>
+              <input
+                type="text"
+                name="list_name"
+                class="form-control"
+                placeholder="Ex : Liste Allemagne - Pflege"
+              />
+            </div>
+            <div class="mb-3">
+              <label class="form-label">Fichier .txt *</label>
+              <input type="file" name="txt_file" class="form-control" accept=".txt,text/plain" required />
+              <div class="form-text">
+                Supporte plusieurs centaines ou milliers d'adresses (une par ligne, séparées par point-virgule, ou entourées de texte comme « Email: bewerbung@firma.de »). Les doublons sont automatiquement supprimés.
+              </div>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-light" data-bs-dismiss="modal">Annuler</button>
+            <button type="submit" class="btn btn-primary">
+              <i class="bi bi-magic me-1"></i> Extraire et importer
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  {% if active_list %}
+  <!-- Modal Ajouter manuellement une adresse -->
+  <div class="modal fade" id="addManualEmailModal" tabindex="-1">
+    <div class="modal-dialog">
+      <div class="modal-content">
+        <form method="post" action="{{ url_for('email_lists.add_manual_email', list_id=active_list.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+          <div class="modal-header">
+            <h5 class="modal-title">Ajouter une adresse email</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body">
+            <div class="mb-3">
+              <label class="form-label">Adresse email *</label>
+              <input type="email" name="email" class="form-control" placeholder="bewerbung@firma.de" required />
+            </div>
+            <div class="mb-3">
+              <label class="form-label">Entreprise (facultatif)</label>
+              <input type="text" name="company_name" class="form-control" placeholder="Déduit automatiquement si vide" />
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-light" data-bs-dismiss="modal">Annuler</button>
+            <button type="submit" class="btn btn-primary">Ajouter</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+{% endif %}
+{% endblock %}
