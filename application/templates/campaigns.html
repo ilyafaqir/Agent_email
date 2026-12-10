@@ -42,28 +42,27 @@
             <div class="col-md-5">
               <label class="form-label">Client *</label>
               <select name="client_id" id="campClientSelect" class="form-select" required>
-                <option value="">-- Choisir un client --</option>
                 {% for c in clients %}
-                  <option value="{{ c.id }}">{{ c.full_name }}</option>
+                  <option value="{{ c.id }}" {% if loop.first %}selected{% endif %}>{{ c.full_name }}</option>
                 {% endfor %}
               </select>
             </div>
             <div class="col-md-7">
               <div id="campGmailStatus" class="small text-muted">
-                Sélectionnez un client pour charger sa configuration Gmail, ses listes et ses PDF.
+                Chargement de la configuration du client...
               </div>
             </div>
           </div>
         </div>
 
-        <!-- Étape 2 : Sélection de la liste et des destinataires -->
+        <!-- Étape 2 : Sélection de la liste TXT et des destinataires -->
         <div class="mb-4 pb-3 border-bottom">
-          <h6 class="text-primary fw-semibold mb-3">Étape 2 : Sélection de la liste et des destinataires</h6>
+          <h6 class="text-primary fw-semibold mb-3">Étape 2 : Destinataires importés depuis le fichier TXT</h6>
           <div class="row g-3 align-items-end mb-3">
             <div class="col-md-6">
-              <label class="form-label">Liste d'adresses TXT *</label>
+              <label class="form-label">Liste d'adresses importée (.txt) *</label>
               <select name="list_id" id="campListSelect" class="form-select" required disabled>
-                <option value="">-- Sélectionnez d'abord un client --</option>
+                <option value="">-- Chargement des listes... --</option>
               </select>
             </div>
             <div class="col-md-6">
@@ -74,6 +73,11 @@
                 </label>
               </div>
             </div>
+          </div>
+
+          <div id="campNoListAlert" class="alert alert-warning py-2 small d-none">
+            Aucune liste TXT trouvée pour ce client.
+            <a href="{{ url_for('email_lists.list_email_lists') }}" class="alert-link">Importer un fichier TXT</a>
           </div>
 
           <div id="campRecipientsWrapper" class="d-none">
@@ -89,32 +93,51 @@
             <div
               id="campRecipientsList"
               class="border rounded p-2 bg-light"
-              style="max-height: 200px; overflow-y: auto;"
+              style="max-height: 220px; overflow-y: auto;"
             ></div>
           </div>
         </div>
 
         <!-- Étape 3 : Configuration de la candidature -->
         <div class="mb-4 pb-3 border-bottom">
-          <h6 class="text-primary fw-semibold mb-3">Étape 3 : Configuration de la candidature</h6>
+          <h6 class="text-primary fw-semibold mb-3">Étape 3 : Paramètres et pièces jointes</h6>
+          <div class="alert alert-success py-2 px-3 small d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <span>
+              <i class="bi bi-check-circle me-1"></i>
+              L'objet, le corps et la signature enregistrés lors de la création du client sont appliqués automatiquement.
+            </span>
+            <button
+              type="button"
+              class="btn btn-outline-secondary btn-sm"
+              data-bs-toggle="collapse"
+              data-bs-target="#customMessageCollapse"
+            >
+              <i class="bi bi-pencil me-1"></i> Modifier le message (facultatif)
+            </button>
+          </div>
+
           <div class="row g-3">
             <div class="col-md-4">
-              <label class="form-label">Nom de la campagne</label>
-              <input type="text" name="campaign_name" id="campNameInput" class="form-control" placeholder="Ex : Campagne Pflege Décembre" />
+              <label class="form-label">Nom de la campagne (facultatif)</label>
+              <input type="text" name="campaign_name" id="campNameInput" class="form-control" placeholder="Automatique si vide" />
             </div>
             <div class="col-md-4">
-              <label class="form-label">Modèle d'email</label>
+              <label class="form-label">Modèle d'email (facultatif)</label>
               <select name="template_id" id="campTemplateSelect" class="form-select" disabled>
-                <option value="">-- Personnalisé --</option>
+                <option value="">-- Message enregistré du client --</option>
               </select>
             </div>
             <div class="col-md-4">
               <label class="form-label">Intitulé du poste ({% raw %}{{job_title}}{% endraw %})</label>
               <input type="text" name="job_title" id="campJobTitle" class="form-control" placeholder="Ex : Pflegefachkraft" />
             </div>
-            <div class="col-md-8">
-              <label class="form-label">Objet *</label>
-              <input type="text" name="subject" id="campSubject" class="form-control" required />
+            <div class="col-md-4">
+              <label class="form-label">Délai entre emails (sec)</label>
+              <input type="number" name="delay_seconds" class="form-control" value="{{ default_delay }}" min="0" max="300" />
+            </div>
+            <div class="col-md-4">
+              <label class="form-label">Limite d'envoi max</label>
+              <input type="number" name="send_limit" class="form-control" value="{{ default_limit }}" min="1" max="500" />
             </div>
             <div class="col-md-4">
               <label class="form-label">Langue</label>
@@ -125,25 +148,27 @@
               </select>
             </div>
             <div class="col-12">
-              <label class="form-label">Corps du message *</label>
-              <textarea name="body" id="campBody" rows="5" class="form-control" required></textarea>
-            </div>
-            <div class="col-md-6">
-              <label class="form-label">Signature</label>
-              <textarea name="signature" id="campSignature" rows="2" class="form-control"></textarea>
-            </div>
-            <div class="col-md-3">
-              <label class="form-label">Délai entre emails (sec)</label>
-              <input type="number" name="delay_seconds" class="form-control" value="{{ default_delay }}" min="0" max="300" />
-            </div>
-            <div class="col-md-3">
-              <label class="form-label">Limite d'envoi max</label>
-              <input type="number" name="send_limit" class="form-control" value="{{ default_limit }}" min="1" max="500" />
-            </div>
-            <div class="col-12">
               <label class="form-label">Documents PDF à joindre</label>
               <div id="campDocsList" class="border rounded p-2 bg-light small text-muted">
-                Sélectionnez un client pour afficher ses documents PDF.
+                Chargement des documents PDF...
+              </div>
+            </div>
+          </div>
+
+          <!-- Personnalisation facultative du message (repliée par défaut) -->
+          <div class="collapse mt-3" id="customMessageCollapse">
+            <div class="border rounded p-3 bg-light">
+              <div class="mb-3">
+                <label class="form-label small fw-semibold">Objet (prérempli depuis le profil client)</label>
+                <input type="text" name="subject" id="campSubject" class="form-control form-control-sm" />
+              </div>
+              <div class="mb-3">
+                <label class="form-label small fw-semibold">Corps du message (prérempli depuis le profil client)</label>
+                <textarea name="body" id="campBody" rows="4" class="form-control form-control-sm"></textarea>
+              </div>
+              <div>
+                <label class="form-label small fw-semibold">Signature (préremplie depuis le profil client)</label>
+                <textarea name="signature" id="campSignature" rows="2" class="form-control form-control-sm"></textarea>
               </div>
             </div>
           </div>
@@ -168,7 +193,7 @@
               <strong class="small">Objet :</strong>
               <span id="prevSubject" class="fw-semibold">—</span>
             </div>
-            <div class="email-preview-box bg-white" id="prevBody">Remplissez les étapes ci-dessus pour prévisualiser l'email.</div>
+            <div class="email-preview-box bg-white" id="prevBody">Chargement de la prévisualisation...</div>
           </div>
 
           <div class="form-check mb-3">
@@ -288,40 +313,69 @@
             <div class="col-md-6">
               <label class="form-label">Client expéditeur *</label>
               <select name="client_id" id="singleClientSelect" class="form-select" required>
-                <option value="">-- Choisir un client --</option>
                 {% for c in clients %}
-                  <option value="{{ c.id }}">{{ c.full_name }}</option>
+                  <option value="{{ c.id }}" {% if loop.first %}selected{% endif %}>{{ c.full_name }}</option>
                 {% endfor %}
               </select>
             </div>
             <div class="col-md-6">
-              <label class="form-label">Email destinataire *</label>
-              <input type="email" name="recipient_email" class="form-control" placeholder="bewerbung@firma.de" required />
+              <label class="form-label">Destinataire (depuis vos fichiers TXT) *</label>
+              <select id="singleRecipientSelect" class="form-select mb-1">
+                <option value="">-- Choisir un email importé --</option>
+              </select>
+              <input
+                type="email"
+                name="recipient_email"
+                id="singleRecipientEmail"
+                class="form-control form-control-sm"
+                placeholder="Ou saisir une adresse manuellement..."
+                required
+              />
             </div>
             <div class="col-md-6">
               <label class="form-label">Entreprise</label>
-              <input type="text" name="company_name" class="form-control" />
+              <input type="text" name="company_name" id="singleCompanyName" class="form-control" />
             </div>
             <div class="col-md-6">
               <label class="form-label">Poste ({% raw %}{{job_title}}{% endraw %})</label>
               <input type="text" name="job_title" class="form-control" />
             </div>
             <div class="col-12">
-              <label class="form-label">Objet *</label>
-              <input type="text" name="subject" id="singleSubject" class="form-control" required />
+              <div class="alert alert-success py-2 px-3 small d-flex justify-content-between align-items-center mb-0">
+                <span>
+                  <i class="bi bi-check-circle me-1"></i>
+                  Objet et message chargés automatiquement depuis le profil du client.
+                </span>
+                <button
+                  type="button"
+                  class="btn btn-outline-secondary btn-sm"
+                  data-bs-toggle="collapse"
+                  data-bs-target="#singleCustomMessageCollapse"
+                >
+                  Modifier (facultatif)
+                </button>
+              </div>
             </div>
-            <div class="col-12">
-              <label class="form-label">Corps du message *</label>
-              <textarea name="body" id="singleBody" rows="5" class="form-control" required></textarea>
-            </div>
-            <div class="col-12">
-              <label class="form-label">Signature</label>
-              <textarea name="signature" id="singleSignature" rows="2" class="form-control"></textarea>
+            <div class="col-12 collapse" id="singleCustomMessageCollapse">
+              <div class="border rounded p-2 bg-light">
+                <div class="mb-2">
+                  <label class="form-label small">Objet</label>
+                  <input type="text" name="subject" id="singleSubject" class="form-control form-control-sm" />
+                </div>
+                <div class="mb-2">
+                  <label class="form-label small">Corps du message</label>
+                  <textarea name="body" id="singleBody" rows="4" class="form-control form-control-sm"></textarea>
+                </div>
+                <div>
+                  <label class="form-label small">Signature</label>
+                  <textarea name="signature" id="singleSignature" rows="2" class="form-control form-control-sm"></textarea>
+                </div>
+              </div>
             </div>
             <div class="col-12">
               <label class="form-label">Documents PDF à joindre</label>
               <div id="singleDocsList" class="border rounded p-2 bg-light small text-muted">
-                Choisissez un client pour sélectionner ses PDF.
+                Chargement des PDF...
               </div>
             </div>
           </div>
@@ -344,6 +398,7 @@
   const clientSelect = document.getElementById("campClientSelect");
   const gmailStatus = document.getElementById("campGmailStatus");
   const listSelect = document.getElementById("campListSelect");
+  const noListAlert = document.getElementById("campNoListAlert");
   const includeContacted = document.getElementById("campIncludeContacted");
   const recipientsWrapper = document.getElementById("campRecipientsWrapper");
   const recipientsList = document.getElementById("campRecipientsList");
@@ -392,12 +447,16 @@
       recipient_email: firstRecip ? firstRecip.getAttribute("data-email") : "bewerbung@firma.de",
     };
 
-    subjEl.textContent = renderEmailVariables(subjectInput.value, ctx) || "—";
-    const renderedBody = renderEmailVariables(bodyInput.value, ctx);
-    const renderedSig = renderEmailVariables(sigInput.value, ctx);
+    const rawSubj = subjectInput.value || currentClientData.client.default_subject || "";
+    const rawBody = bodyInput.value || currentClientData.client.default_body || "";
+    const rawSig = sigInput.value || currentClientData.client.default_signature || "";
+
+    subjEl.textContent = renderEmailVariables(rawSubj, ctx) || "—";
+    const renderedBody = renderEmailVariables(rawBody, ctx);
+    const renderedSig = renderEmailVariables(rawSig, ctx);
     bodyEl.textContent = renderedSig
       ? renderedBody.trimEnd() + "\n\n" + renderedSig.trim()
-      : renderedBody;
+      : renderedBody || "Aucun message configuré pour ce client.";
   }
 
   async function loadRecipients() {
@@ -409,7 +468,7 @@
       return;
     }
     const inc = includeContacted.checked ? "1" : "0";
-    const resp = await fetch(`/api/email-lists/${listId}/recipients?include_contacted=${inc}`);
+    const resp = await fetch(`/ajax/email-lists/${listId}/recipients?include_contacted=${inc}`);
     const data = await resp.json();
 
     recipientsWrapper.classList.remove("d-none");
@@ -440,74 +499,85 @@
     updateSelectedCount();
   }
 
+  async function loadClientCampaignData(clientId) {
+    if (!clientId) {
+      currentClientData = null;
+      return;
+    }
+    const resp = await fetch(`/ajax/clients/${clientId}/campaign-data`);
+    const data = await resp.json();
+    currentClientData = data;
+
+    // Gmail status
+    if (data.gmail.configured) {
+      gmailStatus.innerHTML = `<span class="badge text-bg-success me-1">Gmail prêt</span> ${data.gmail.address}`;
+    } else {
+      gmailStatus.innerHTML = `<span class="badge text-bg-danger me-1">Gmail non configuré</span> Veuillez configurer Gmail dans le profil du client.`;
+    }
+
+    // Listes TXT importées : sélectionner automatiquement la première liste
+    listSelect.disabled = false;
+    if (data.lists.length) {
+      noListAlert.classList.add("d-none");
+      listSelect.innerHTML = data.lists
+        .map(
+          (l, idx) =>
+            `<option value="${l.id}" ${idx === 0 ? "selected" : ""}>${l.name} (${l.valid_count} restantes, ${l.contacted_count} contactées)</option>`
+        )
+        .join("");
+    } else {
+      noListAlert.classList.remove("d-none");
+      listSelect.innerHTML = '<option value="">-- Aucune liste TXT importée --</option>';
+    }
+
+    // Modèles
+    templateSelect.disabled = false;
+    templateSelect.innerHTML =
+      '<option value="">-- Message enregistré du client --</option>' +
+      data.templates
+        .map((t) => `<option value="${t.id}">${t.name} (${t.language.toUpperCase()})</option>`)
+        .join("");
+
+    // Préremplir automatiquement avec l'objet, le corps et la signature du client
+    subjectInput.value = data.client.default_subject || "";
+    bodyInput.value = data.client.default_body || "";
+    sigInput.value = data.client.default_signature || "";
+    langSelect.value = data.client.default_language || "de";
+
+    // Documents PDF
+    if (data.documents.length) {
+      docsList.innerHTML = data.documents
+        .map(
+          (d) => `
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="document_ids" value="${d.id}"
+            id="campDoc_${d.id}" data-filename="${d.filename}" ${d.is_default ? "checked" : ""}>
+          <label class="form-check-label small" for="campDoc_${d.id}">
+            ${d.filename} <span class="text-muted">(${d.category}, ${d.page_count} p.)</span>
+          </label>
+        </div>`
+        )
+        .join("");
+      docsList.querySelectorAll('input[name="document_ids"]').forEach((cb) => {
+        cb.addEventListener("change", updatePreview);
+      });
+    } else {
+      docsList.innerHTML = '<span class="text-muted">Aucun PDF importé pour ce client.</span>';
+    }
+
+    // Charger immédiatement les destinataires de la liste sélectionnée
+    await loadRecipients();
+    updatePreview();
+  }
+
   if (clientSelect) {
-    clientSelect.addEventListener("change", async function () {
-      const clientId = clientSelect.value;
-      if (!clientId) {
-        currentClientData = null;
-        return;
-      }
-      const resp = await fetch(`/api/clients/${clientId}/campaign-data`);
-      const data = await resp.json();
-      currentClientData = data;
-
-      // Gmail status
-      if (data.gmail.configured) {
-        gmailStatus.innerHTML = `<span class="badge text-bg-success me-1">Gmail prêt</span> ${data.gmail.address}`;
-      } else {
-        gmailStatus.innerHTML = `<span class="badge text-bg-danger me-1">Gmail non configuré</span> Veuillez configurer Gmail dans le profil du client.`;
-      }
-
-      // Listes
-      listSelect.disabled = false;
-      listSelect.innerHTML =
-        '<option value="">-- Choisir une liste --</option>' +
-        data.lists
-          .map(
-            (l) =>
-              `<option value="${l.id}">${l.name} (${l.valid_count} restantes, ${l.contacted_count} contactées)</option>`
-          )
-          .join("");
-
-      // Modèles
-      templateSelect.disabled = false;
-      templateSelect.innerHTML =
-        '<option value="">-- Personnalisé (valeurs par défaut) --</option>' +
-        data.templates
-          .map((t) => `<option value="${t.id}">${t.name} (${t.language.toUpperCase()})</option>`)
-          .join("");
-
-      // Préremplir avec les valeurs par défaut du client
-      subjectInput.value = data.client.default_subject || "";
-      bodyInput.value = data.client.default_body || "";
-      sigInput.value = data.client.default_signature || "";
-      langSelect.value = data.client.default_language || "de";
-
-      // Documents PDF
-      if (data.documents.length) {
-        docsList.innerHTML = data.documents
-          .map(
-            (d) => `
-          <div class="form-check">
-            <input class="form-check-input" type="checkbox" name="document_ids" value="${d.id}"
-              id="campDoc_${d.id}" data-filename="${d.filename}" ${d.is_default ? "checked" : ""}>
-            <label class="form-check-label small" for="campDoc_${d.id}">
-              ${d.filename} <span class="text-muted">(${d.category}, ${d.page_count} p.)</span>
-            </label>
-          </div>`
-          )
-          .join("");
-        docsList.querySelectorAll('input[name="document_ids"]').forEach((cb) => {
-          cb.addEventListener("change", updatePreview);
-        });
-      } else {
-        docsList.innerHTML = '<span class="text-muted">Aucun PDF importé pour ce client.</span>';
-      }
-
-      recipientsWrapper.classList.add("d-none");
-      recipientsList.innerHTML = "";
-      updatePreview();
+    clientSelect.addEventListener("change", function () {
+      loadClientCampaignData(clientSelect.value);
     });
+    // Chargement automatique dès l'ouverture de la page
+    if (clientSelect.value) {
+      loadClientCampaignData(clientSelect.value);
+    }
   }
 
   if (listSelect) listSelect.addEventListener("change", loadRecipients);
@@ -516,6 +586,14 @@
   if (templateSelect) {
     templateSelect.addEventListener("change", function () {
       if (!currentClientData) return;
+      if (!templateSelect.value) {
+        subjectInput.value = currentClientData.client.default_subject || "";
+        bodyInput.value = currentClientData.client.default_body || "";
+        sigInput.value = currentClientData.client.default_signature || "";
+        langSelect.value = currentClientData.client.default_language || "de";
+        updatePreview();
+        return;
+      }
       const tpl = currentClientData.templates.find(
         (t) => String(t.id) === String(templateSelect.value)
       );
@@ -547,31 +625,67 @@
     el?.addEventListener("input", updatePreview)
   );
 
-  // Modal envoi individuel : charger les PDF et valeurs par défaut du client
+  // Modal envoi individuel : charger les emails TXT importés, les PDF et le message du client
   const singleClientSelect = document.getElementById("singleClientSelect");
-  if (singleClientSelect) {
-    singleClientSelect.addEventListener("change", async function () {
-      const id = singleClientSelect.value;
-      const singleDocs = document.getElementById("singleDocsList");
-      if (!id) return;
-      const resp = await fetch(`/api/clients/${id}/campaign-data`);
-      const data = await resp.json();
-      document.getElementById("singleSubject").value = data.client.default_subject || "";
-      document.getElementById("singleBody").value = data.client.default_body || "";
-      document.getElementById("singleSignature").value = data.client.default_signature || "";
-      if (data.documents.length) {
-        singleDocs.innerHTML = data.documents
+  const singleRecipientSelect = document.getElementById("singleRecipientSelect");
+  const singleRecipientEmail = document.getElementById("singleRecipientEmail");
+  const singleCompanyName = document.getElementById("singleCompanyName");
+
+  async function loadSingleClientData(id) {
+    const singleDocs = document.getElementById("singleDocsList");
+    if (!id) return;
+    const resp = await fetch(`/ajax/clients/${id}/campaign-data`);
+    const data = await resp.json();
+
+    document.getElementById("singleSubject").value = data.client.default_subject || "";
+    document.getElementById("singleBody").value = data.client.default_body || "";
+    document.getElementById("singleSignature").value = data.client.default_signature || "";
+
+    // Remplir le sélecteur d'emails importés depuis les fichiers TXT
+    if (data.imported_emails && data.imported_emails.length) {
+      singleRecipientSelect.innerHTML =
+        '<option value="">-- Choisir parmi ' + data.imported_emails.length + ' email(s) importé(s) --</option>' +
+        data.imported_emails
           .map(
-            (d) => `
-          <div class="form-check">
-            <input class="form-check-input" type="checkbox" name="document_ids" value="${d.id}"
-              id="sDoc_${d.id}" ${d.is_default ? "checked" : ""}>
-            <label class="form-check-label small" for="sDoc_${d.id}">${d.filename} (${d.category})</label>
-          </div>`
+            (e) =>
+              `<option value="${e.email}" data-company="${e.company_name}">${e.email}${e.company_name ? " (" + e.company_name + ")" : ""}</option>`
           )
           .join("");
-      } else {
-        singleDocs.innerHTML = '<span class="text-muted">Aucun PDF pour ce client.</span>';
+    } else {
+      singleRecipientSelect.innerHTML = '<option value="">-- Aucun email importé pour ce client --</option>';
+    }
+
+    if (data.documents.length) {
+      singleDocs.innerHTML = data.documents
+        .map(
+          (d) => `
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="document_ids" value="${d.id}"
+            id="sDoc_${d.id}" ${d.is_default ? "checked" : ""}>
+          <label class="form-check-label small" for="sDoc_${d.id}">${d.filename} (${d.category})</label>
+        </div>`
+        )
+        .join("");
+    } else {
+      singleDocs.innerHTML = '<span class="text-muted">Aucun PDF pour ce client.</span>';
+    }
+  }
+
+  if (singleClientSelect) {
+    singleClientSelect.addEventListener("change", function () {
+      loadSingleClientData(singleClientSelect.value);
+    });
+    if (singleClientSelect.value) {
+      loadSingleClientData(singleClientSelect.value);
+    }
+  }
+
+  if (singleRecipientSelect) {
+    singleRecipientSelect.addEventListener("change", function () {
+      const opt = singleRecipientSelect.options[singleRecipientSelect.selectedIndex];
+      if (opt && opt.value) {
+        singleRecipientEmail.value = opt.value;
+        singleCompanyName.value = opt.getAttribute("data-company") || "";
       }
     });
   }
@@ -583,7 +697,7 @@
       let stillRunning = false;
       for (const row of activeRows) {
         const id = row.getAttribute("data-campaign-row");
-        const resp = await fetch(`/api/campaigns/${id}/status`);
+        const resp = await fetch(`/ajax/campaigns/${id}/status`);
         const st = await resp.json();
         row.querySelector(".camp-sent").textContent = st.sent_count;
         row.querySelector(".camp-failed").textContent = st.failed_count;

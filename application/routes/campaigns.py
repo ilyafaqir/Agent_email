@@ -183,7 +183,7 @@ def list_campaigns():
     )
 
 
-@campaigns_bp.route("/api/clients/<int:client_id>/campaign-data")
+@campaigns_bp.route("/ajax/clients/<int:client_id>/campaign-data")
 @login_required
 def api_client_campaign_data(client_id):
     """Retourne les données d'un client pour l'assistant de campagne (sans jamais exposer le mot de passe)."""
@@ -244,6 +244,20 @@ def api_client_campaign_data(client_id):
         )
     ]
 
+    imported_emails = [
+        {
+            "id": e.id,
+            "email": e.email,
+            "company_name": e.company_name or "",
+            "status": e.status,
+        }
+        for e in EmployerEmail.query.filter_by(client_id=client.id)
+        .filter(EmployerEmail.status != "invalid")
+        .order_by(EmployerEmail.id.asc())
+        .limit(500)
+        .all()
+    ]
+
     return jsonify(
         {
             "client": {
@@ -262,11 +276,12 @@ def api_client_campaign_data(client_id):
             "lists": lists_data,
             "templates": templates_data,
             "documents": docs_data,
+            "imported_emails": imported_emails,
         }
     )
 
 
-@campaigns_bp.route("/api/email-lists/<int:list_id>/recipients")
+@campaigns_bp.route("/ajax/email-lists/<int:list_id>/recipients")
 @login_required
 def api_list_recipients(list_id):
     """Retourne les adresses disponibles d'une liste pour la sélection des destinataires."""
@@ -332,8 +347,24 @@ def start_campaign():
         flash("Veuillez sélectionner au moins un destinataire.", "warning")
         return redirect(url_for("campaigns.list_campaigns"))
 
+    # Utiliser automatiquement les valeurs enregistrées du modèle ou du profil client si non saisies
+    if template_id:
+        tpl = db.session.get(EmailTemplate, template_id)
+        if tpl and tpl.client_id == client.id:
+            subject = subject or tpl.subject
+            body = body or tpl.body
+            signature = signature or (tpl.signature or "")
+            language = language or tpl.language
+
+    subject = subject or (client.default_subject or "").strip()
+    body = body or (client.default_body or "").strip()
+    signature = signature or (client.default_signature or "").strip()
+
     if not subject or not body:
-        flash("L'objet et le corps du message sont obligatoires.", "danger")
+        flash(
+            "Aucun objet ou corps de message configuré pour ce client. Renseignez-les dans le profil du client ou dans l'option de personnalisation.",
+            "danger",
+        )
         return redirect(url_for("campaigns.list_campaigns"))
 
     doc_ids = [int(x) for x in request.form.getlist("document_ids") if x.isdigit()]
@@ -392,8 +423,19 @@ def send_single_application():
         flash("Configuration Gmail manquante pour ce client.", "danger")
         return redirect(url_for("campaigns.list_campaigns"))
 
-    if not recipient_email or not subject or not body:
-        flash("Destinataire, objet et message sont obligatoires.", "danger")
+    subject = subject or (client.default_subject or "").strip()
+    body = body or (client.default_body or "").strip()
+    signature = signature or (client.default_signature or "").strip()
+
+    if not recipient_email:
+        flash("Veuillez sélectionner un destinataire.", "danger")
+        return redirect(url_for("campaigns.list_campaigns"))
+
+    if not subject or not body:
+        flash(
+            "Aucun objet ou message par défaut trouvé sur ce client. Configurez-les dans son profil.",
+            "danger",
+        )
         return redirect(url_for("campaigns.list_campaigns"))
 
     try:
@@ -487,7 +529,7 @@ def control_campaign(campaign_id, action):
     return redirect(url_for("campaigns.list_campaigns"))
 
 
-@campaigns_bp.route("/api/campaigns/<int:campaign_id>/status")
+@campaigns_bp.route("/ajax/campaigns/<int:campaign_id>/status")
 @login_required
 def api_campaign_status(campaign_id):
     campaign = db.get_or_404(Campaign, campaign_id)
