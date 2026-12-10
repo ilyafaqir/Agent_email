@@ -5,3 +5,5 @@ email-validator
 cryptography
 python-dotenv
 PyMuPDF
+
+gunicorn
