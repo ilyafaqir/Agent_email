@@ -4,72 +4,95 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Connexion — BewerbungHub</title>
-    <link
-      href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
-      rel="stylesheet"
-    />
-    <link
-      href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"
-      rel="stylesheet"
-    />
-    <link
-      href="{{ url_for('static', filename='css/style.css') }}"
-      rel="stylesheet"
-    />
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet" />
+    <link href="{{ url_for('static', filename='css/style.css') }}" rel="stylesheet" />
+    <style>
+      body { margin: 0; background: #0b0a1f; color: #fff; }
+      .auth { position: relative; overflow: hidden; min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 1.5rem; }
+      .blob { position: absolute; width: 46vmax; height: 46vmax; border-radius: 50%; filter: blur(70px); opacity: .55; animation: drift 14s ease-in-out infinite alternate; }
+      .b1 { background: #4f46e5; top: -18vmax; left: -12vmax; }
+      .b2 { background: #c026d3; bottom: -22vmax; right: -10vmax; animation-delay: -5s; }
+      .b3 { background: #0ea5e9; bottom: -24vmax; left: 18vw; opacity: .35; animation-delay: -9s; }
+      @keyframes drift { to { transform: translate(9vw, 7vh) scale(1.2); } }
+      .auth-card { position: relative; width: 100%; max-width: 390px; text-align: center; padding: 2.5rem 2rem; border-radius: 26px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.16); backdrop-filter: blur(22px); box-shadow: 0 30px 80px rgba(0,0,0,.4); animation: appear .7s ease-out both; }
+      @keyframes appear { from { opacity: 0; transform: translateY(24px) scale(.97); } }
+      .auth-logo { position: relative; width: 74px; height: 74px; margin: 0 auto 1.25rem; border-radius: 50%; display: grid; place-items: center; font-size: 1.9rem; background: linear-gradient(135deg, #6366f1, #a855f7); animation: float 3.5s ease-in-out infinite; }
+      .auth-logo::before { content: ""; position: absolute; inset: -9px; border-radius: 50%; border: 2px solid transparent; border-top-color: #a5b4fc; border-bottom-color: #e879f9; animation: spin 4s linear infinite; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      @keyframes float { 50% { transform: translateY(-7px); } }
+      .auth .sub { color: rgba(255,255,255,.65); }
+      .auth form { text-align: left; }
+      .auth .input-group { border: 1px solid rgba(255,255,255,.18); border-radius: 14px; overflow: hidden; background: rgba(255,255,255,.06); transition: border-color .2s, box-shadow .2s; }
+      .auth .input-group:focus-within { border-color: #a5b4fc; box-shadow: 0 0 0 4px rgba(165,180,252,.2); }
+      .auth .input-group > * { border: 0; background: transparent; border-radius: 0; color: rgba(255,255,255,.7); }
+      .auth .form-control { padding: .8rem .25rem; color: #fff; box-shadow: none; }
+      .auth .form-control:focus { background: transparent; color: #fff; }
+      .auth .form-control::placeholder { color: rgba(255,255,255,.4); }
+      .auth .form-control:-webkit-autofill { -webkit-text-fill-color: #fff; transition: background-color 9999s; }
+      .auth .btn-login { border: 0; border-radius: 14px; padding: .85rem; color: #fff; background: linear-gradient(90deg, #6366f1, #a855f7, #6366f1); background-size: 200% 100%; transition: background-position .5s, transform .15s; }
+      .auth .btn-login:hover, .auth .btn-login:focus-visible { color: #fff; background-position: 100% 0; transform: translateY(-2px); }
+      @media (prefers-reduced-motion: reduce) { .blob, .auth-card, .auth-logo, .auth-logo::before { animation: none; } }
+    </style>
   </head>
   <body>
-    <div class="login-page">
-      <div class="login-card">
-        <div class="text-center mb-4">
-          <div class="fs-2 text-primary mb-2">
-            <i class="bi bi-send-check"></i>
-          </div>
-          <h4 class="fw-bold mb-1">BewerbungHub</h4>
-          <p class="text-muted small mb-0">
-            Espace administrateur — Gestion de candidatures multi-clients
-          </p>
-        </div>
+    <main class="auth">
+      <span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span>
 
-        {% with messages = get_flashed_messages(with_categories=true) %}
-          {% if messages %}
+      <section class="auth-card">
+          <div class="auth-logo"><i class="bi bi-send-check"></i></div>
+          <h1 class="h4 fw-bold mb-1">BewerbungHub</h1>
+          <p class="sub small mb-4">Espace administrateur — Gestion de candidatures multi-clients</p>
+
+          {% with messages = get_flashed_messages(with_categories=true) %}
             {% for category, message in messages %}
-              <div class="alert alert-{{ category }} py-2 small" role="alert">
-                {{ message }}
-              </div>
+              <div class="alert alert-{{ category }} py-2 small" role="alert">{{ message }}</div>
             {% endfor %}
-          {% endif %}
-        {% endwith %}
+          {% endwith %}
 
-        <form method="post">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
-          <div class="mb-3">
-            <label for="username" class="form-label fw-medium">Identifiant</label>
-            <input
-              type="text"
-              class="form-control"
-              id="username"
-              name="username"
-              required
-              autofocus
-              placeholder="admin"
-            />
-          </div>
-          <div class="mb-4">
-            <label for="password" class="form-label fw-medium">Mot de passe</label>
-            <input
-              type="password"
-              class="form-control"
-              id="password"
-              name="password"
-              required
-              placeholder="••••••••"
-            />
-          </div>
-          <button type="submit" class="btn btn-primary w-100 fw-semibold">
-            <i class="bi bi-shield-lock me-1"></i> Se connecter
-          </button>
-        </form>
-      </div>
-    </div>
+          <form method="post" id="loginForm">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+            <div class="mb-3">
+              <label for="username" class="form-label fw-medium small">Identifiant</label>
+              <div class="input-group">
+                <span class="input-group-text"><i class="bi bi-person"></i></span>
+                <input type="text" class="form-control" id="username" name="username" autocomplete="username" placeholder="Votre identifiant" required autofocus />
+              </div>
+            </div>
+            <div class="mb-4">
+              <label for="password" class="form-label fw-medium small">Mot de passe</label>
+              <div class="input-group">
+                <span class="input-group-text"><i class="bi bi-lock"></i></span>
+                <input type="password" class="form-control" id="password" name="password" autocomplete="current-password" placeholder="••••••••" required />
+                <button type="button" class="btn" id="togglePassword" aria-label="Afficher le mot de passe"><i class="bi bi-eye"></i></button>
+              </div>
+            </div>
+            <button type="submit" class="btn btn-login w-100 fw-semibold" id="loginButton">
+              <i class="bi bi-shield-lock me-1"></i> Se connecter
+            </button>
+          </form>
+      </section>
+    </main>
+
+    <script>
+      const password = document.getElementById("password");
+      const toggle = document.getElementById("togglePassword");
+      toggle.addEventListener("click", () => {
+        const show = password.type === "password";
+        password.type = show ? "text" : "password";
+        toggle.setAttribute("aria-label", show ? "Masquer le mot de passe" : "Afficher le mot de passe");
+        toggle.firstElementChild.className = show ? "bi bi-eye-slash" : "bi bi-eye";
+      });
+
+      // Évite les doubles clics pendant la connexion
+      const button = document.getElementById("loginButton");
+      document.getElementById("loginForm").addEventListener("submit", () => {
+        button.disabled = true;
+        button.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Connexion...';
+      });
+      window.addEventListener("pageshow", (event) => {
+        if (event.persisted) location.reload();
+      });
+    </script>
   </body>
 </html>
