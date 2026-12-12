@@ -1,10 +1,15 @@
 import re
 from pathlib import Path
-from email_validator import validate_email, EmailNotValidError
 
 # Expression régulière pour extraire des adresses email entourées de texte
 EMAIL_EXTRACT_REGEX = re.compile(
     r"[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}"
+)
+
+# Validation syntaxique stricte (partie locale, domaine, TLD >= 2 lettres, sans points consécutifs)
+EMAIL_SYNTAX_REGEX = re.compile(
+    r"^(?!\.)(?!.*\.\.)[A-Za-z0-9._%+\-]{1,64}(?<!\.)@"
+    r"(?!-)[A-Za-z0-9\-]{1,63}(?<!-)(\.[A-Za-z0-9\-]{1,63})*\.[A-Za-z]{2,63}$"
 )
 
 # Motifs susceptibles d'être des adresses invalides saisies dans le fichier
@@ -44,11 +49,13 @@ def is_valid_email_format(email_address: str) -> bool:
     """Vérifie uniquement la validité syntaxique d'une adresse email (sans vérifier DNS)."""
     if not email_address:
         return False
-    try:
-        validate_email(email_address.strip(), check_deliverability=False)
-        return True
-    except EmailNotValidError:
+    cleaned = email_address.strip()
+    if len(cleaned) > 254 or "@" not in cleaned:
         return False
+    local_part, domain_part = cleaned.rsplit("@", 1)
+    if not local_part or len(local_part) > 64 or not domain_part or len(domain_part) > 253:
+        return False
+    return bool(EMAIL_SYNTAX_REGEX.match(cleaned))
 
 
 def _clean_candidate(token: str) -> str:
@@ -165,7 +172,6 @@ def parse_txt_content(raw_text: str) -> dict:
                             "company_name": "",
                         }
                     )
-
     return {
         "entries": entries,
         "total_detected": total_detected,
