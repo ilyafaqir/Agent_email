@@ -10,8 +10,8 @@ import json
 import os
 import re
 from typing import Any
-
-from groq import Groq
+import urllib.error
+import urllib.request
 
 from models import GroqApiKey, GroqRotationState, db
 from services.encryption import decrypt_password, encrypt_password
@@ -31,6 +31,8 @@ CATEGORY_LABELS: dict[str, str] = {
     "refus": "Refus",
     "autre": "Autre",
 }
+
+GROQ_CHAT_COMPLETIONS_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 
 class InboxSyncError(Exception):
@@ -337,6 +339,7 @@ def _call_groq_single_key(
     sender_email: str,
     subject: str,
     body_text: str,
+    timeout: int = 30,
 ) -> dict[str, str]:
     system_prompt = (
         "Tu es un assistant professionnel spécialisé dans le suivi de candidatures "
@@ -355,28 +358,50 @@ def _call_groq_single_key(
         f"Contenu de l'email :\n{body_text[:2800] if body_text else '(Contenu vide)'}"
     )
 
+    request_body = {
+        "model": model,
+        "temperature": 0.2,
+        "max_tokens": 600,
+        "response_format": {"type": "json_object"},
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+    }
+
+    req = urllib.request.Request(
+        GROQ_CHAT_COMPLETIONS_URL,
+        data=json.dumps(request_body).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "BewerbungHub/1.0",
+        },
+        method="POST",
+    )
+
     try:
-        client = Groq(api_key=api_key)
-        response = client.chat.completions.create(
-            model=model,
-            temperature=0.2,
-            max_tokens=600,
-            response_format={"type": "json_object"},
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ],
-        )
-        content = (response.choices[0].message.content or "").strip()
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw_response = resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        err_msg = exc.read().decode("utf-8", errors="replace")[:300]
+        raise GroqAnalysisError(f"Erreur HTTP Groq ({exc.code}) : {err_msg}") from exc
+    except urllib.error.URLError as exc:
+        raise GroqAnalysisError(f"Erreur réseau lors de l'appel à l'API Groq : {exc.reason}") from exc
+    except Exception as exc:
+        raise GroqAnalysisError(f"Erreur lors de l'appel à l'API Groq : {exc}") from exc
+
+    try:
+        api_data = json.loads(raw_response)
+        content = (api_data["choices"][0]["message"].get("content") or "").strip()
         payload = json.loads(content)
         if not isinstance(payload, dict):
             raise GroqAnalysisError("La réponse JSON de Groq n'est pas un objet.")
     except GroqAnalysisError:
         raise
-    except json.JSONDecodeError as exc:
+    except (KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
         raise GroqAnalysisError(f"Réponse JSON invalide retournée par Groq : {exc}") from exc
-    except Exception as exc:
-        raise GroqAnalysisError(f"Erreur lors de l'appel à l'API Groq : {exc}") from exc
 
     category = _normalize_category(payload.get("category"))
     summary = str(payload.get("summary") or "").strip()
@@ -415,7 +440,6 @@ def analyze_email_round_robin(
     start_idx = rotation_index % pool_len
     last_error: Exception | None = None
 
-    # On tente d'abord la clé assignée à cet email en Round Robin, puis les autres si besoin
     for offset in range(pool_len):
         idx = (start_idx + offset) % pool_len
         key = keys_pool[idx]
@@ -428,7 +452,6 @@ def analyze_email_round_robin(
                 subject=subject,
                 body_text=body_text,
             )
-            # L'index avance d'un cran pour le prochain email
             next_idx = (idx + 1) % pool_len
             return result, next_idx, key_label
         except GroqAnalysisError as exc:

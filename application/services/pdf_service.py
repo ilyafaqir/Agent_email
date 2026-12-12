@@ -1,7 +1,16 @@
 import uuid
 from pathlib import Path
-import pymupdf
 from werkzeug.utils import secure_filename
+
+try:
+    from pypdf import PdfReader
+    from pypdf.errors import PdfReadError
+except ImportError:  # Repli de sécurité si pypdf est absent dans un environnement
+    PdfReader = None
+
+    class PdfReadError(Exception):
+        pass
+
 
 ALLOWED_PDF_CATEGORIES = [
     "CV",
@@ -21,7 +30,7 @@ def get_client_upload_dir(upload_root: Path, client_id: int) -> Path:
 
 
 def validate_and_inspect_pdf(file_path: Path) -> dict:
-    """Vérifie qu'un fichier est un PDF valide avec PyMuPDF et retourne ses métadonnées."""
+    """Vérifie qu'un fichier est un PDF valide avec pypdf et retourne ses métadonnées."""
     path = Path(file_path)
     if not path.exists() or not path.is_file():
         return {"is_valid": False, "error": "Fichier introuvable."}
@@ -31,17 +40,38 @@ def validate_and_inspect_pdf(file_path: Path) -> dict:
         return {"is_valid": False, "error": "Le fichier PDF est vide."}
 
     try:
-        with pymupdf.open(path) as doc:
-            if not doc.is_pdf:
+        with path.open("rb") as f:
+            header = f.read(5)
+            if header != b"%PDF-":
                 return {"is_valid": False, "error": "Le fichier n'est pas un PDF valide."}
-            page_count = doc.page_count
-            if page_count < 1:
-                return {"is_valid": False, "error": "Le document PDF ne contient aucune page."}
-            return {
-                "is_valid": True,
-                "page_count": page_count,
-                "file_size": file_size,
-            }
+
+            if PdfReader is not None:
+                reader = PdfReader(f)
+                if getattr(reader, "is_encrypted", False):
+                    try:
+                        reader.decrypt("")
+                    except Exception:
+                        pass
+                page_count = len(reader.pages)
+            else:
+                # Repli minimal si pypdf n'est pas disponible
+                f.seek(0)
+                content = f.read()
+                page_count = max(1, content.count(b"/Page"))
+
+        if page_count < 1:
+            return {"is_valid": False, "error": "Le document PDF ne contient aucune page."}
+
+        return {
+            "is_valid": True,
+            "page_count": page_count,
+            "file_size": file_size,
+        }
+    except (PdfReadError, OSError, ValueError):
+        return {
+            "is_valid": False,
+            "error": "Fichier PDF corrompu ou illisible.",
+        }
     except Exception:
         return {
             "is_valid": False,
@@ -50,7 +80,7 @@ def validate_and_inspect_pdf(file_path: Path) -> dict:
 
 
 def save_client_pdf(file_storage, client_id: int, upload_root: Path) -> dict:
-    """Enregistre un PDF dans le dossier isolé du client après validation PyMuPDF."""
+    """Enregistre un PDF dans le dossier isolé du client après validation."""
     original_name = (file_storage.filename or "").strip()
     if not original_name or not original_name.lower().endswith(".pdf"):
         return {
