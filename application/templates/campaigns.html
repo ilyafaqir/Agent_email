@@ -81,10 +81,16 @@
           </div>
 
           <div id="campRecipientsWrapper" class="d-none">
-            <div class="d-flex justify-content-between align-items-center mb-2">
+            <input type="hidden" name="selection_mode" id="campSelectionMode" value="default" />
+            <input type="hidden" name="included_ids" id="campIncludedIds" />
+            <input type="hidden" name="excluded_ids" id="campExcludedIds" />
+            <input type="hidden" name="include_contacted" id="campIncludeContactedValue" value="0" />
+
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
               <span class="small fw-semibold">
                 Destinataires sélectionnés : <span id="campSelectedCount" class="text-primary">0</span>
               </span>
+              <input type="search" id="campSearch" class="form-control form-control-sm w-auto" placeholder="Rechercher..." />
               <div class="btn-group btn-group-sm">
                 <button type="button" class="btn btn-outline-primary" id="campSelectAllBtn">Tout sélectionner</button>
                 <button type="button" class="btn btn-outline-secondary" id="campDeselectAllBtn">Tout désélectionner</button>
@@ -95,6 +101,11 @@
               class="border rounded p-2 bg-light"
               style="max-height: 220px; overflow-y: auto;"
             ></div>
+            <div class="d-flex justify-content-between align-items-center mt-2">
+              <button type="button" class="btn btn-sm btn-outline-secondary" id="campPrevPage">Précédent</button>
+              <span class="small text-muted" id="campPageInfo"></span>
+              <button type="button" class="btn btn-sm btn-outline-secondary" id="campNextPage">Suivant</button>
+            </div>
           </div>
         </div>
 
@@ -460,11 +471,44 @@ document.addEventListener("DOMContentLoaded", function () {
 
   let currentClientData = null;
 
+  const selection = { mode: "default", included: new Set(), excluded: new Set() };
+  let totals = { total: 0, default_count: 0 };
+  let currentPage = 1;
+  let requestNumber = 0;
+  const searchInput = document.getElementById("campSearch");
+  const prevPageBtn = document.getElementById("campPrevPage");
+  const nextPageBtn = document.getElementById("campNextPage");
+  const pageInfo = document.getElementById("campPageInfo");
+
+  function escapeHtml(value) {
+    const chars = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+    return String(value).replace(/[&<>"']/g, (c) => chars[c]);
+  }
+
   function updateSelectedCount() {
     if (!recipientsList) return;
-    const checked = recipientsList.querySelectorAll('input[name="recipient_ids"]:checked').length;
-    if (selectedCountEl) selectedCountEl.textContent = checked;
-    if (prevCount) prevCount.textContent = checked;
+    const base = { all: totals.total, none: 0, default: totals.default_count }[selection.mode];
+    const count = base + selection.included.size - selection.excluded.size;
+    if (selectedCountEl) selectedCountEl.textContent = count;
+    if (prevCount) prevCount.textContent = count;
+    document.getElementById("campSelectionMode").value = selection.mode;
+    document.getElementById("campIncludedIds").value = [...selection.included].join(",");
+    document.getElementById("campExcludedIds").value = [...selection.excluded].join(",");
+  }
+
+  function resetSelection(mode = "default") {
+    selection.mode = mode;
+    selection.included.clear();
+    selection.excluded.clear();
+  }
+
+  async function resetRecipients() {
+    resetSelection();
+    totals = { total: 0, default_count: 0 };
+    searchInput.value = "";
+    document.getElementById("campIncludeContactedValue").value = includeContacted.checked ? "1" : "0";
+    updateSelectedCount();
+    await loadRecipients(listSelect.value, 1);
   }
 
   function updatePreview() {
@@ -502,49 +546,49 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   }
 
-  async function loadRecipients(listId) {
+  async function loadRecipients(listId, page = currentPage) {
+    const number = ++requestNumber;
     if (!listId) {
       recipientsWrapper.classList.add("d-none");
       recipientsList.innerHTML = "";
-      updateSelectedCount();
       return;
     }
-    const inc = includeContacted && includeContacted.checked ? "1" : "0";
-    const res = await fetch(`/ajax/email-lists/${listId}/recipients?include_contacted=${inc}`);
-    if (!res.ok) return;
+    const params = new URLSearchParams({
+      include_contacted: includeContacted.checked ? "1" : "0",
+      page: page,
+      q: searchInput.value.trim(),
+    });
+    const res = await fetch(`/ajax/email-lists/${listId}/recipients?${params}`);
+    if (!res.ok || number !== requestNumber) return;
     const data = await res.json();
+    if (number !== requestNumber) return;
 
+    totals = data;
+    currentPage = data.page;
     recipientsWrapper.classList.remove("d-none");
-    if (!data.recipients.length) {
-      recipientsList.innerHTML = '<div class="text-muted small">Aucun destinataire disponible dans cette liste.</div>';
-      updateSelectedCount();
-      return;
-    }
+    pageInfo.textContent = `Page ${data.page} / ${data.pages || 1} (${data.found} adresses)`;
+    prevPageBtn.disabled = data.page <= 1;
+    nextPageBtn.disabled = data.page >= data.pages;
 
-    recipientsList.innerHTML = data.recipients
-      .map(
-        (r) => `
+    recipientsList.innerHTML = data.recipients.length
+      ? data.recipients
+          .map((r) => {
+            const base = selection.mode === "all" || (selection.mode === "default" && r.is_selected);
+            const checked = selection.included.has(r.id) || (base && !selection.excluded.has(r.id));
+            return `
         <div class="form-check small mb-1">
-          <input
-            class="form-check-input camp-recipient-cb"
-            type="checkbox"
-            name="recipient_ids"
-            value="${r.id}"
-            id="rec_${r.id}"
-            ${r.is_selected ? "checked" : ""}
-          />
+          <input class="form-check-input camp-recipient-cb" type="checkbox" value="${r.id}"
+            id="rec_${r.id}" data-base="${base ? 1 : 0}" ${checked ? "checked" : ""} />
           <label class="form-check-label" for="rec_${r.id}">
-            <strong>${r.email}</strong>
-            ${r.company_name ? `<span class="text-muted">(${r.company_name})</span>` : ""}
+            <strong>${escapeHtml(r.email)}</strong>
+            ${r.company_name ? `<span class="text-muted">(${escapeHtml(r.company_name)})</span>` : ""}
             ${r.status === "contacted" ? '<span class="badge bg-secondary ms-1">Déjà contacté</span>' : ""}
           </label>
-        </div>`
-      )
-      .join("");
-
-    recipientsList.querySelectorAll(".camp-recipient-cb").forEach((cb) => {
-      cb.addEventListener("change", updatePreview);
-    });
+        </div>`;
+          })
+          .join("")
+      : '<div class="text-muted small">Aucun destinataire trouvé.</div>';
+    recipientsList.scrollTop = 0;
     updatePreview();
   }
 
@@ -570,8 +614,11 @@ document.addEventListener("DOMContentLoaded", function () {
             `<option value="${l.id}">${l.name} (${l.valid_count} restantes, ${l.contacted_count} contactées)</option>`
         )
         .join("");
-      await loadRecipients(listSelect.value);
+      await resetRecipients();
     } else {
+      requestNumber++;
+      resetSelection();
+      totals = { total: 0, default_count: 0 };
       noListAlert.classList.remove("d-none");
       listSelect.disabled = true;
       listSelect.innerHTML = '<option value="">-- Aucune liste disponible --</option>';
@@ -625,24 +672,41 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
   if (listSelect) {
-    listSelect.addEventListener("change", () => loadRecipients(listSelect.value));
-  }
+    listSelect.addEventListener("change", resetRecipients);
+    includeContacted.addEventListener("change", resetRecipients);
 
-  if (includeContacted) {
-    includeContacted.addEventListener("change", () => loadRecipients(listSelect.value));
-  }
-
-  if (selectAllBtn) {
-    selectAllBtn.addEventListener("click", () => {
-      recipientsList.querySelectorAll(".camp-recipient-cb").forEach((cb) => (cb.checked = true));
-      updatePreview();
+    // Un seul écouteur pour toutes les cases
+    recipientsList.addEventListener("change", (event) => {
+      const cb = event.target;
+      const id = Number(cb.value);
+      const base = cb.dataset.base === "1";
+      selection.included.delete(id);
+      selection.excluded.delete(id);
+      if (cb.checked !== base) (cb.checked ? selection.included : selection.excluded).add(id);
+      updateSelectedCount();
     });
-  }
 
-  if (deselectAllBtn) {
+    let searchTimer;
+    searchInput.addEventListener("input", () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => loadRecipients(listSelect.value, 1), 300);
+    });
+    searchInput.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") event.preventDefault();
+    });
+    prevPageBtn.addEventListener("click", () => loadRecipients(listSelect.value, currentPage - 1));
+    nextPageBtn.addEventListener("click", () => loadRecipients(listSelect.value, currentPage + 1));
+
+    // S'applique à toute la liste, pas seulement à la page affichée
+    selectAllBtn.addEventListener("click", () => {
+      resetSelection("all");
+      updateSelectedCount();
+      loadRecipients(listSelect.value);
+    });
     deselectAllBtn.addEventListener("click", () => {
-      recipientsList.querySelectorAll(".camp-recipient-cb").forEach((cb) => (cb.checked = false));
-      updatePreview();
+      resetSelection("none");
+      updateSelectedCount();
+      loadRecipients(listSelect.value);
     });
   }
 

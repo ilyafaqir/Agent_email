@@ -211,24 +211,28 @@ def api_client_campaign_data(client_id):
     )
     smtp_status = client.smtp_status
 
-    lists_data = []
-    for lst in EmailList.query.filter_by(client_id=client.id).order_by(
-        EmailList.created_at.desc()
-    ):
-        valid_count = EmployerEmail.query.filter_by(
-            list_id=lst.id, status="valid"
-        ).count()
-        contacted_count = EmployerEmail.query.filter_by(
-            list_id=lst.id, status="contacted"
-        ).count()
-        lists_data.append(
-            {
-                "id": lst.id,
-                "name": lst.name,
-                "valid_count": valid_count,
-                "contacted_count": contacted_count,
-            }
+    # Une seule requête pour tous les compteurs
+    counts = {
+        (list_id, status): n
+        for list_id, status, n in db.session.query(
+            EmployerEmail.list_id,
+            EmployerEmail.status,
+            db.func.count(EmployerEmail.id),
         )
+        .filter(EmployerEmail.client_id == client.id)
+        .group_by(EmployerEmail.list_id, EmployerEmail.status)
+    }
+    lists_data = [
+        {
+            "id": lst.id,
+            "name": lst.name,
+            "valid_count": counts.get((lst.id, "valid"), 0),
+            "contacted_count": counts.get((lst.id, "contacted"), 0),
+        }
+        for lst in EmailList.query.filter_by(client_id=client.id).order_by(
+            EmailList.created_at.desc()
+        )
+    ]
 
     templates_data = [
         {
@@ -258,20 +262,6 @@ def api_client_campaign_data(client_id):
         )
     ]
 
-    imported_emails = [
-        {
-            "id": e.id,
-            "email": e.email,
-            "company_name": e.company_name or "",
-            "status": e.status,
-        }
-        for e in EmployerEmail.query.filter_by(client_id=client.id)
-        .filter(EmployerEmail.status != "invalid")
-        .order_by(EmployerEmail.id.asc())
-        .limit(500)
-        .all()
-    ]
-
     return jsonify(
         {
             "client": {
@@ -290,38 +280,90 @@ def api_client_campaign_data(client_id):
             "lists": lists_data,
             "templates": templates_data,
             "documents": docs_data,
-            "imported_emails": imported_emails,
         }
     )
+
+
+def _recipients_query(list_id, include_contacted):
+    q = EmployerEmail.query.filter(
+        EmployerEmail.list_id == list_id, EmployerEmail.status != "invalid"
+    )
+    if not include_contacted:
+        q = q.filter(EmployerEmail.status == "valid")
+    return q
+
+
+def _selected_recipient_ids(client_id, list_id):
+    """Reconstruit la sélection côté serveur (mode + exceptions)."""
+    email_list = db.session.get(EmailList, list_id) if list_id else None
+    if not email_list or email_list.client_id != client_id:
+        return []
+
+    def ids(field):
+        return {int(x) for x in request.form.get(field, "").split(",") if x.isdigit()}
+
+    mode = request.form.get("selection_mode", "default")
+    included, excluded = ids("included_ids"), ids("excluded_ids")
+    rows = (
+        _recipients_query(list_id, request.form.get("include_contacted") == "1")
+        .with_entities(
+            EmployerEmail.id, EmployerEmail.is_selected, EmployerEmail.status
+        )
+        .order_by(EmployerEmail.id.asc())
+    )
+    return [
+        rid
+        for rid, is_selected, status in rows
+        if rid not in excluded
+        and (
+            rid in included
+            or mode == "all"
+            or (mode == "default" and is_selected and status == "valid")
+        )
+    ]
 
 
 @campaigns_bp.route("/ajax/email-lists/<int:list_id>/recipients")
 @login_required
 def api_list_recipients(list_id):
-    """Retourne les adresses disponibles d'une liste pour la sélection des destinataires."""
+    """Retourne une page d'adresses d'une liste."""
     email_list = db.get_or_404(EmailList, list_id)
-    include_contacted = request.args.get("include_contacted") == "1"
-
-    q = EmployerEmail.query.filter_by(list_id=email_list.id).filter(
-        EmployerEmail.status != "invalid"
+    base = _recipients_query(
+        email_list.id, request.args.get("include_contacted") == "1"
     )
-    if not include_contacted:
-        q = q.filter(EmployerEmail.status == "valid")
 
-    recipients = q.order_by(EmployerEmail.id.asc()).all()
+    q = base
+    search = request.args.get("q", "").strip()
+    if search:
+        like = f"%{search}%"
+        q = q.filter(
+            db.or_(
+                EmployerEmail.email.ilike(like),
+                EmployerEmail.company_name.ilike(like),
+            )
+        )
+    pagination = q.order_by(EmployerEmail.id.asc()).paginate(
+        page=request.args.get("page", 1, type=int), per_page=50, error_out=False
+    )
+
     return jsonify(
         {
-            "list_id": email_list.id,
-            "list_name": email_list.name,
+            "total": base.count(),
+            "default_count": base.filter(
+                EmployerEmail.is_selected.is_(True), EmployerEmail.status == "valid"
+            ).count(),
+            "page": pagination.page,
+            "pages": pagination.pages,
+            "found": pagination.total,
             "recipients": [
                 {
                     "id": r.id,
                     "email": r.email,
                     "company_name": r.company_name or "",
                     "status": r.status,
-                    "is_selected": r.is_selected and r.status == "valid",
+                    "is_selected": bool(r.is_selected and r.status == "valid"),
                 }
-                for r in recipients
+                for r in pagination.items
             ],
         }
     )
@@ -358,9 +400,7 @@ def start_campaign():
         flash("Ce client ne dispose pas d'une configuration Gmail complète.", "danger")
         return redirect(url_for("campaigns.list_campaigns"))
 
-    recipient_ids = [
-        int(x) for x in request.form.getlist("recipient_ids") if x.isdigit()
-    ]
+    recipient_ids = _selected_recipient_ids(client.id, list_id)
     if not recipient_ids:
         flash("Veuillez sélectionner au moins un destinataire.", "warning")
         return redirect(url_for("campaigns.list_campaigns"))
