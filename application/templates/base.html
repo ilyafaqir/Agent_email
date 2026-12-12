@@ -1,4 +1,4 @@
-<!doctype html>
+\<!doctype html>
 <html lang="fr">
   <head>
     <meta charset="utf-8" />
@@ -13,10 +13,81 @@
       href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"
       rel="stylesheet"
     />
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <link
       href="{{ url_for('static', filename='css/style.css') }}"
       rel="stylesheet"
     />
+    <style>
+      :root { --ui-primary: #2563eb; --ui-ink: #0f172a; --ui-border: rgba(15, 23, 42, .08); }
+      body { background: #f4f6fb; color: var(--ui-ink); -webkit-font-smoothing: antialiased; }
+
+      /* Menu latéral */
+      .sidebar { background: linear-gradient(180deg, #0f172a 0%, #16213d 100%); }
+      .sidebar-brand h5 { font-weight: 700; letter-spacing: -.01em; }
+      .sidebar-brand small { color: #94a3b8; }
+      .sidebar-nav .nav-link {
+        display: flex; align-items: center; gap: .75rem;
+        margin: 2px 12px; padding: .65rem .85rem; border-radius: 10px;
+        color: #cbd5e1; font-weight: 500; font-size: .92rem;
+        transition: background-color .15s, color .15s;
+      }
+      .sidebar-nav .nav-link i { width: 1.2rem; margin: 0; text-align: center; font-size: 1.05rem; }
+      .sidebar-nav .nav-link:hover { background: rgba(255, 255, 255, .07); color: #fff; }
+      .sidebar-nav .nav-link.active {
+        background: linear-gradient(135deg, #2563eb, #4f46e5); color: #fff;
+        box-shadow: 0 6px 16px rgba(37, 99, 235, .35);
+      }
+      .sidebar-footer { border-top: 1px solid rgba(255, 255, 255, .08); }
+      .sidebar-footer .text-secondary { color: #94a3b8 !important; }
+      .sidebar-footer .btn { border-radius: 10px; border-color: rgba(255, 255, 255, .25); }
+
+      /* Barre du haut */
+      .topbar { background: rgba(255, 255, 255, .92); border-bottom: 1px solid var(--ui-border); backdrop-filter: blur(8px); }
+      .topbar h1 { letter-spacing: -.01em; }
+
+      /* Contenu */
+      .content-body .card { border: 1px solid var(--ui-border); border-radius: 14px; box-shadow: 0 2px 10px rgba(15, 23, 42, .05); }
+      .content-body .card-header { border-bottom: 1px solid var(--ui-border); border-radius: 14px 14px 0 0; }
+      .btn { border-radius: 10px; font-weight: 500; }
+      .btn-primary { --bs-btn-bg: var(--ui-primary); --bs-btn-border-color: var(--ui-primary); --bs-btn-hover-bg: #1d4ed8; --bs-btn-hover-border-color: #1d4ed8; }
+      .form-control, .form-select { border-radius: 10px; border-color: #dbe1ea; }
+      .form-control:focus, .form-select:focus { border-color: #93b4fd; box-shadow: 0 0 0 .2rem rgba(37, 99, 235, .15); }
+      .alert { border: 0; border-radius: 12px; box-shadow: 0 2px 8px rgba(15, 23, 42, .06); }
+      .modal-content { border: 0; border-radius: 16px; overflow: hidden; box-shadow: 0 20px 50px rgba(15, 23, 42, .2); }
+
+      /* ===== Nouvelle apparence : claire et moderne ===== */
+      :root { --ui-primary: #4f46e5; }
+      body { background: #f5f5fb !important; font-family: "Plus Jakarta Sans", system-ui, sans-serif; }
+
+      body .sidebar { background: #fff !important; color: #334155; border-right: 1px solid #e8e8f3; }
+      body .sidebar-brand { border-bottom: 1px solid #eeeef7; }
+      body .sidebar-brand h5 { color: #1e1b4b !important; }
+      body .sidebar-brand h5 i { color: var(--ui-primary) !important; }
+      body .sidebar-brand small { color: #8b8fa8 !important; }
+      body .sidebar-nav .nav-link { color: #4b5069 !important; border-left: 0; }
+      body .sidebar-nav .nav-link:hover { background: #f1f0fe !important; color: var(--ui-primary) !important; }
+      body .sidebar-nav .nav-link.active { background: linear-gradient(135deg, #4f46e5, #7c3aed) !important; color: #fff !important; box-shadow: 0 8px 18px rgba(79, 70, 229, .3); }
+      body .sidebar-footer { border-top: 1px solid #eeeef7; }
+      body .sidebar-footer .text-secondary { color: #6b7089 !important; }
+      body .sidebar-footer .btn { color: #4b5069; border-color: #dcdcec; }
+      body .sidebar-footer .btn:hover { background: #fee2e2; border-color: #fecaca; color: #b91c1c; }
+
+      body .topbar { background: #fff !important; box-shadow: 0 4px 18px rgba(30, 27, 75, .05); }
+      body .topbar h1 { color: #1e1b4b; font-weight: 800 !important; }
+      body .content-body .card { border: 0; border-radius: 18px; box-shadow: 0 8px 28px rgba(30, 27, 75, .07); }
+      body .btn-primary { --bs-btn-bg: #4f46e5; --bs-btn-border-color: #4f46e5; --bs-btn-hover-bg: #4338ca; --bs-btn-hover-border-color: #4338ca; --bs-btn-active-bg: #3730a3; }
+      body .btn-outline-primary { --bs-btn-color: #4f46e5; --bs-btn-border-color: #c7c4f7; --bs-btn-hover-bg: #4f46e5; --bs-btn-hover-border-color: #4f46e5; }
+      body .table thead th { background: #f6f5ff; color: #5b5f7a; }
+      body .table tbody tr:nth-child(even) > * { background: #fbfbfe; }
+      body .table tbody tr:hover > * { background: #f1f0fe; }
+
+      /* Page Listes d'emails */
+      body .lst .mini-stat { border: 0; border-radius: 18px; padding: 1rem .5rem; box-shadow: 0 8px 24px rgba(30, 27, 75, .07); background: linear-gradient(180deg, #fff 40%, color-mix(in srgb, var(--ms) 10%, #fff)); }
+      body .lst .list-item.is-active { background: #f1f0fe; }
+      body .lst .list-item.is-active::before { background: var(--ui-primary); }
+      body .lst .pagination .page-item.active .page-link { background: var(--ui-primary); border-color: var(--ui-primary); }
+    </style>
   </head>
   <body>
     <div class="app-wrapper">
@@ -68,6 +139,12 @@
             href="{{ url_for('campaigns.history') }}"
           >
             <i class="bi bi-clock-history"></i> Historique
+          </a>
+          <a
+            class="nav-link {% if request.blueprint == 'inbox' %}active{% endif %}"
+            href="{{ url_for('inbox.list_inbox') }}"
+          >
+            <i class="bi bi-inbox"></i> Boîte de réception
           </a>
           <a
             class="nav-link {% if request.endpoint == 'settings' %}active{% endif %}"

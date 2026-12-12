@@ -1,0 +1,297 @@
+{% extends "base.html" %}
+{% block title %}Réponses & Analyse Groq{% endblock %}
+{% block page_title %}Boîte de réception & Analyse IA (Groq){% endblock %}
+
+{% block content %}
+<!-- Pool de clés API Groq (.txt + Round Robin) -->
+<div class="card mb-4">
+  <div class="card-header bg-white fw-semibold d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <span><i class="bi bi-key me-2 text-primary"></i>Clés API Groq (Fichier .txt — Round Robin par email)</span>
+    <span class="small">
+      {% if rotation_status.imported_count > 0 %}
+        <span class="badge bg-success">{{ rotation_status.imported_count }} clé(s) chargée(s)</span>
+        <span class="text-muted ms-1">Prochaine : <strong>{{ rotation_status.next_label }}</strong></span>
+      {% elif rotation_status.using_env_fallback %}
+        <span class="badge bg-info text-dark">Clé environnement active</span>
+      {% else %}
+        <span class="badge bg-warning text-dark">Aucune clé configurée</span>
+      {% endif %}
+    </span>
+  </div>
+  <div class="card-body">
+    <div class="row g-3 align-items-center">
+      <div class="col-lg-8">
+        <form
+          method="post"
+          action="{{ url_for('inbox.upload_groq_keys_txt') }}"
+          enctype="multipart/form-data"
+          class="row g-2 align-items-center"
+        >
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+          <input type="hidden" name="client_id" value="{{ selected_client_id or '' }}" />
+          <div class="col-sm-8">
+            <input
+              type="file"
+              name="api_keys_file"
+              accept=".txt,text/plain"
+              class="form-control form-control-sm"
+              required
+            />
+          </div>
+          <div class="col-sm-4">
+            <button type="submit" class="btn btn-outline-primary btn-sm w-100">
+              <i class="bi bi-upload me-1"></i> Importer (.txt)
+            </button>
+          </div>
+        </form>
+        <div class="form-text">
+          Une clé API par ligne (Email 1 → Clé #1, Email 2 → Clé #2, Email 3 → Clé #1…).
+        </div>
+      </div>
+      <div class="col-lg-4 text-lg-end">
+        {% if rotation_status.imported_count > 0 %}
+          <form
+            method="post"
+            action="{{ url_for('inbox.clear_groq_keys_route') }}"
+            class="d-inline"
+            onsubmit="return confirm('Supprimer toutes les clés API Groq importées ?');"
+          >
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+            <input type="hidden" name="client_id" value="{{ selected_client_id or '' }}" />
+            <button type="submit" class="btn btn-outline-danger btn-sm">
+              <i class="bi bi-trash me-1"></i> Vider les clés
+            </button>
+          </form>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Barre de synchronisation et filtrage -->
+<div class="card mb-4">
+  <div class="card-body">
+    <div class="row g-3 align-items-end">
+      <div class="col-lg-6">
+        <form method="post" action="{{ url_for('inbox.sync_and_analyze') }}" class="row g-2 align-items-end">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+          <div class="col-sm-7">
+            <label for="syncClientSelect" class="form-label small fw-semibold mb-1">
+              Synchroniser la boîte Gmail d'un client
+            </label>
+            <select name="client_id" id="syncClientSelect" class="form-select form-select-sm" required>
+              {% for c in clients %}
+                <option
+                  value="{{ c.id }}"
+                  {% if selected_client_id == c.id or (not selected_client_id and loop.first) %}selected{% endif %}
+                >
+                  {{ c.full_name }}
+                </option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-sm-5">
+            <button
+              type="submit"
+              class="btn btn-primary btn-sm w-100"
+              {% if not clients or not rotation_status.has_any_key %}disabled{% endif %}
+            >
+              <i class="bi bi-arrow-repeat me-1"></i> Récupérer & analyser
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <div class="col-lg-6">
+        <form method="get" action="{{ url_for('inbox.list_inbox') }}" class="row g-2 align-items-end">
+          <div class="col-sm-5">
+            <label for="filterClientSelect" class="form-label small fw-semibold mb-1">Filtrer par client</label>
+            <select name="client_id" id="filterClientSelect" class="form-select form-select-sm">
+              <option value="">Tous les clients</option>
+              {% for c in clients %}
+                <option value="{{ c.id }}" {% if selected_client_id == c.id %}selected{% endif %}>
+                  {{ c.full_name }}
+                </option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-sm-4">
+            <label for="filterCategorySelect" class="form-label small fw-semibold mb-1">Catégorie</label>
+            <select name="category" id="filterCategorySelect" class="form-select form-select-sm">
+              <option value="">Toutes</option>
+              {% for cat_key, cat_label in category_labels.items() %}
+                <option value="{{ cat_key }}" {% if selected_category == cat_key %}selected{% endif %}>
+                  {{ cat_label }} ({{ category_counts.get(cat_key, 0) }})
+                </option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-sm-3 d-flex gap-1">
+            <button type="submit" class="btn btn-outline-secondary btn-sm w-100">Filtrer</button>
+            {% if selected_client_id or selected_category %}
+              <a href="{{ url_for('inbox.list_inbox') }}" class="btn btn-outline-light text-dark border btn-sm" title="Réinitialiser">
+                <i class="bi bi-x-lg"></i>
+              </a>
+            {% endif %}
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div class="d-flex flex-wrap gap-2 mt-3 pt-3 border-top small">
+      <a
+        href="{{ url_for('inbox.list_inbox', client_id=selected_client_id) }}"
+        class="badge text-decoration-none {% if not selected_category %}bg-dark{% else %}bg-light text-dark border{% endif %}"
+      >
+        Tous ({{ category_counts.values()|sum }})
+      </a>
+      {% for cat_key, cat_label in category_labels.items() %}
+        {% set badge_class = {
+          'entretien': 'bg-success',
+          'info_demandee': 'bg-primary',
+          'accuse_reception': 'bg-info text-dark',
+          'refus': 'bg-danger',
+          'autre': 'bg-secondary'
+        }.get(cat_key, 'bg-secondary') %}
+        <a
+          href="{{ url_for('inbox.list_inbox', client_id=selected_client_id, category=cat_key) }}"
+          class="badge text-decoration-none {% if selected_category == cat_key %}{{ badge_class }}{% else %}bg-light text-dark border{% endif %}"
+        >
+          {{ cat_label }} ({{ category_counts.get(cat_key, 0) }})
+        </a>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<!-- Liste des emails analysés -->
+<div class="card">
+  <div class="card-header bg-white fw-semibold d-flex justify-content-between align-items-center">
+    <span><i class="bi bi-envelope-check me-2 text-primary"></i>Emails reçus analysés</span>
+    <span class="badge bg-secondary">{{ emails|length }}</span>
+  </div>
+  <div class="card-body p-0">
+    {% if emails %}
+      <div class="table-responsive">
+        <table class="table table-hover align-top mb-0">
+          <thead>
+            <tr>
+              <th style="width: 22%;">Expéditeur & Objet</th>
+              <th style="width: 14%;">Client / Date</th>
+              <th style="width: 14%;">Catégorie</th>
+              <th style="width: 40%;">Résumé & Réponse suggérée (Groq)</th>
+              <th style="width: 10%;" class="text-end">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in emails %}
+              {% set cat_badge = {
+                'entretien': 'bg-success',
+                'info_demandee': 'bg-primary',
+                'accuse_reception': 'bg-info text-dark',
+                'refus': 'bg-danger',
+                'autre': 'bg-secondary'
+              }.get(item.category, 'bg-secondary') %}
+              <tr>
+                <td>
+                  <div class="fw-semibold small text-break">{{ item.sender_email }}</div>
+                  <div class="small text-dark mt-1">{{ item.subject }}</div>
+                  {% if item.body_excerpt %}
+                    <details class="mt-1">
+                      <summary class="small text-muted" style="cursor: pointer;">Voir l'extrait</summary>
+                      <div class="small text-muted bg-light p-2 rounded mt-1 border" style="white-space: pre-line; max-height: 140px; overflow-y: auto;">
+                        {{ item.body_excerpt }}
+                      </div>
+                    </details>
+                  {% endif %}
+                </td>
+                <td class="small">
+                  <div class="fw-medium">{{ item.client.full_name if item.client else '—' }}</div>
+                  <div class="text-muted">
+                    {% if item.received_at %}
+                      {{ item.received_at.strftime('%d/%m/%Y %H:%M') }}
+                    {% elif item.created_at %}
+                      {{ item.created_at.strftime('%d/%m/%Y %H:%M') }}
+                    {% else %}
+                      —
+                    {% endif %}
+                  </div>
+                </td>
+                <td>
+                  <span class="badge {{ cat_badge }}">
+                    {{ category_labels.get(item.category, item.category) }}
+                  </span>
+                  {% if item.analysis_error %}
+                    <div class="small text-danger mt-1" title="{{ item.analysis_error }}">
+                      <i class="bi bi-exclamation-circle"></i> Erreur IA
+                    </div>
+                  {% endif %}
+                </td>
+                <td>
+                  <div class="small mb-2">
+                    <strong class="text-dark">Résumé :</strong> {{ item.summary }}
+                  </div>
+                  {% if item.suggested_reply %}
+                    <div class="bg-light border rounded p-2 small">
+                      <div class="d-flex justify-content-between align-items-center mb-1">
+                        <strong class="text-primary">Brouillon de réponse suggéré</strong>
+                        <button
+                          type="button"
+                          class="btn btn-link btn-sm p-0 text-decoration-none js-copy-reply"
+                          data-reply="{{ item.suggested_reply|e }}"
+                        >
+                          <i class="bi bi-clipboard me-1"></i>Copier
+                        </button>
+                      </div>
+                      <div style="white-space: pre-line;">{{ item.suggested_reply }}</div>
+                    </div>
+                  {% endif %}
+                </td>
+                <td class="text-end">
+                  <form
+                    method="post"
+                    action="{{ url_for('inbox.delete_inbound_email', email_id=item.id) }}"
+                    onsubmit="return confirm('Supprimer cet email de la liste analysée ?');"
+                  >
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                    <button type="submit" class="btn btn-sm btn-outline-danger" title="Supprimer">
+                      <i class="bi bi-trash"></i>
+                    </button>
+                  </form>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="p-4 text-center text-muted small">
+        Aucun email reçu enregistré pour ces critères. Importez vos clés en <code>.txt</code>, sélectionnez un client et cliquez sur <strong>Récupérer & analyser</strong>.
+      </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  document.querySelectorAll(".js-copy-reply").forEach((btn) => {
+    btn.addEventListener("click", async function () {
+      const text = this.dataset.reply || "";
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        const originalHtml = this.innerHTML;
+        this.innerHTML = '<i class="bi bi-check2 me-1"></i>Copié';
+        setTimeout(() => {
+          this.innerHTML = originalHtml;
+        }, 1500);
+      } catch (err) {
+        // Fallback silencieux si le presse-papier est bloqué
+      }
+    });
+  });
+});
+</script>
+{% endblock %}

@@ -21,6 +21,17 @@ from services.txt_parser import (
 email_lists_bp = Blueprint("email_lists", __name__)
 
 
+def _back_to_list(client_id, list_id):
+    """Revenir à la même page / au même filtre après une action."""
+    target = request.form.get("next", "")
+    # Accepter uniquement une adresse interne au site
+    if target.startswith("/") and not target.startswith("//") and "\\" not in target:
+        return redirect(target)
+    return redirect(
+        url_for("email_lists.list_email_lists", client_id=client_id, list_id=list_id)
+    )
+
+
 def _compute_list_stats(email_list: EmailList) -> dict:
     total = EmployerEmail.query.filter_by(list_id=email_list.id).count()
     valid = EmployerEmail.query.filter_by(list_id=email_list.id, status="valid").count()
@@ -72,6 +83,11 @@ def list_email_lists():
     active_list = None
     active_stats = None
     emails = []
+    pagination = None
+    page = request.args.get("page", 1, type=int)
+    per_page = request.args.get("per_page", 30, type=int)
+    if per_page not in (30, 50, 100, 200):
+        per_page = 30
     search_q = request.args.get("q", "").strip()
     status_filter = request.args.get("status", "all").strip()
 
@@ -100,7 +116,11 @@ def list_email_lists():
         elif status_filter == "selected":
             q = q.filter_by(is_selected=True)
 
-        emails = q.order_by(EmployerEmail.id.asc()).all()
+        # Charger seulement les adresses de la page demandée
+        pagination = q.order_by(EmployerEmail.id.asc()).paginate(
+            page=page, per_page=per_page, error_out=False
+        )
+        emails = pagination.items
 
     return render_template(
         "email_lists.html",
@@ -110,6 +130,8 @@ def list_email_lists():
         active_list=active_list,
         active_stats=active_stats,
         emails=emails,
+        pagination=pagination,
+        per_page=per_page,
         search_q=search_q,
         status_filter=status_filter,
     )
@@ -197,13 +219,7 @@ def select_all_emails(list_id):
             {"is_selected": False}
         )
     db.session.commit()
-    return redirect(
-        url_for(
-            "email_lists.list_email_lists",
-            client_id=email_list.client_id,
-            list_id=email_list.id,
-        )
-    )
+    return _back_to_list(email_list.client_id, email_list.id)
 
 
 @email_lists_bp.route("/email-lists/<int:list_id>/emails/add", methods=["POST"])
@@ -215,26 +231,14 @@ def add_manual_email(list_id):
 
     if not email_addr:
         flash("Veuillez saisir une adresse email.", "warning")
-        return redirect(
-            url_for(
-                "email_lists.list_email_lists",
-                client_id=email_list.client_id,
-                list_id=email_list.id,
-            )
-        )
+        return _back_to_list(email_list.client_id, email_list.id)
 
     existing = EmployerEmail.query.filter_by(
         list_id=email_list.id, email=email_addr
     ).first()
     if existing:
         flash("Cette adresse existe déjà dans cette liste.", "warning")
-        return redirect(
-            url_for(
-                "email_lists.list_email_lists",
-                client_id=email_list.client_id,
-                list_id=email_list.id,
-            )
-        )
+        return _back_to_list(email_list.client_id, email_list.id)
 
     valid = is_valid_email_format(email_addr)
     entry = EmployerEmail(
@@ -248,13 +252,7 @@ def add_manual_email(list_id):
     db.session.add(entry)
     db.session.commit()
     flash("Adresse ajoutée à la liste.", "success")
-    return redirect(
-        url_for(
-            "email_lists.list_email_lists",
-            client_id=email_list.client_id,
-            list_id=email_list.id,
-        )
-    )
+    return _back_to_list(email_list.client_id, email_list.id)
 
 
 @email_lists_bp.route("/email-lists/<int:list_id>/emails/<int:email_id>/toggle", methods=["POST"])
@@ -265,13 +263,7 @@ def toggle_email_selection(list_id, email_id):
         abort(403)
     entry.is_selected = not entry.is_selected
     db.session.commit()
-    return redirect(
-        url_for(
-            "email_lists.list_email_lists",
-            client_id=entry.client_id,
-            list_id=entry.list_id,
-        )
-    )
+    return _back_to_list(entry.client_id, entry.list_id)
 
 
 @email_lists_bp.route("/email-lists/<int:list_id>/emails/<int:email_id>/edit", methods=["POST"])
@@ -285,13 +277,7 @@ def edit_email_entry(list_id, email_id):
     new_company = request.form.get("company_name", "").strip()
     if not new_email:
         flash("L'adresse email ne peut pas être vide.", "danger")
-        return redirect(
-            url_for(
-                "email_lists.list_email_lists",
-                client_id=entry.client_id,
-                list_id=entry.list_id,
-            )
-        )
+        return _back_to_list(entry.client_id, entry.list_id)
 
     duplicate = EmployerEmail.query.filter(
         EmployerEmail.list_id == list_id,
@@ -300,13 +286,7 @@ def edit_email_entry(list_id, email_id):
     ).first()
     if duplicate:
         flash("Cette adresse existe déjà dans la liste.", "warning")
-        return redirect(
-            url_for(
-                "email_lists.list_email_lists",
-                client_id=entry.client_id,
-                list_id=entry.list_id,
-            )
-        )
+        return _back_to_list(entry.client_id, entry.list_id)
 
     valid = is_valid_email_format(new_email)
     entry.email = new_email
@@ -316,13 +296,7 @@ def edit_email_entry(list_id, email_id):
         entry.is_selected = valid
     db.session.commit()
     flash("Adresse modifiée.", "success")
-    return redirect(
-        url_for(
-            "email_lists.list_email_lists",
-            client_id=entry.client_id,
-            list_id=entry.list_id,
-        )
-    )
+    return _back_to_list(entry.client_id, entry.list_id)
 
 
 @email_lists_bp.route("/email-lists/<int:list_id>/emails/<int:email_id>/delete", methods=["POST"])
@@ -335,13 +309,7 @@ def delete_email_entry(list_id, email_id):
     db.session.delete(entry)
     db.session.commit()
     flash("Adresse supprimée.", "info")
-    return redirect(
-        url_for(
-            "email_lists.list_email_lists",
-            client_id=client_id,
-            list_id=list_id,
-        )
-    )
+    return _back_to_list(client_id, list_id)
 
 
 @email_lists_bp.route("/email-lists/<int:list_id>/export")

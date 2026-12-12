@@ -1,6 +1,7 @@
 import os
-import secrets
 from pathlib import Path
+import secrets
+
 from cryptography.fernet import Fernet
 from dotenv import load_dotenv
 from flask import (
@@ -27,6 +28,7 @@ from routes.campaigns import campaigns_bp
 from routes.clients import clients_bp
 from routes.documents import documents_bp
 from routes.email_lists import email_lists_bp
+from routes.inbox import inbox_bp
 
 csrf = CSRFProtect()
 
@@ -91,6 +93,7 @@ def create_app(test_config=None):
     app.register_blueprint(documents_bp)
     app.register_blueprint(email_lists_bp)
     app.register_blueprint(campaigns_bp)
+    app.register_blueprint(inbox_bp)
 
     # -----------------------------------------------------------------------
     # Authentification administrateur

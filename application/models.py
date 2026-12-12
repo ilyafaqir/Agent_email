@@ -233,3 +233,55 @@ class ApplicationAttachment(db.Model):
     )
 
     document = db.relationship("ClientDocument", foreign_keys=[document_id])
+
+
+class GroqApiKey(db.Model):
+    __tablename__ = "groq_api_keys"
+
+    id = db.Column(db.Integer, primary_key=True)
+    encrypted_key = db.Column(db.Text, nullable=False)
+    label = db.Column(db.String(80), default="")
+    position = db.Column(db.Integer, nullable=False, default=0)
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+
+
+class GroqRotationState(db.Model):
+    __tablename__ = "groq_rotation_state"
+
+    id = db.Column(db.Integer, primary_key=True)
+    next_index = db.Column(db.Integer, nullable=False, default=0)
+    updated_at = db.Column(
+        db.DateTime, default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+
+class InboundEmail(db.Model):
+    __tablename__ = "inbound_emails"
+
+    id = db.Column(db.Integer, primary_key=True)
+    client_id = db.Column(
+        db.Integer, db.ForeignKey("clients.id"), nullable=False, index=True
+    )
+    uid = db.Column(db.String(120), nullable=False)
+    sender_email = db.Column(db.String(255), nullable=False)
+    subject = db.Column(db.String(500), default="")
+    body_excerpt = db.Column(db.Text, default="")
+    received_at = db.Column(db.DateTime, nullable=True)
+
+    # Résultat de l'analyse Groq
+    category = db.Column(db.String(50), default="autre", nullable=False)
+    summary = db.Column(db.Text, default="")
+    suggested_reply = db.Column(db.Text, default="")
+    analysis_error = db.Column(db.Text, default="")
+
+    analyzed_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+
+    client = db.relationship(
+        "Client", backref=db.backref("inbound_emails", lazy=True)
+    )
+
+    __table_args__ = (
+        db.UniqueConstraint("client_id", "uid", name="uq_client_inbound_uid"),
+    )
