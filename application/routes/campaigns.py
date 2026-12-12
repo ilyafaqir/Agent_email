@@ -293,44 +293,53 @@ def _recipients_query(list_id, include_contacted):
     return q
 
 
-def _selected_recipient_ids(client_id, list_id):
-    """Reconstruit la sélection côté serveur (mode + exceptions)."""
+def _selected_recipient_ids(client_id, list_id, limit):
+    """Retourne au maximum `limit` identifiants, filtrés directement en SQL."""
     email_list = db.session.get(EmailList, list_id) if list_id else None
     if not email_list or email_list.client_id != client_id:
         return []
 
     def ids(field):
-        return {int(x) for x in request.form.get(field, "").split(",") if x.isdigit()}
+        return [int(x) for x in request.form.get(field, "").split(",") if x.isdigit()]
 
     mode = request.form.get("selection_mode", "default")
-    included, excluded = ids("included_ids"), ids("excluded_ids")
+    conditions = [EmployerEmail.id.in_(ids("included_ids"))]
+    if mode == "all":
+        conditions.append(db.true())
+    elif mode == "default":
+        conditions.append(
+            db.and_(
+                EmployerEmail.is_selected.is_(True), EmployerEmail.status == "valid"
+            )
+        )
+
     rows = (
         _recipients_query(list_id, request.form.get("include_contacted") == "1")
-        .with_entities(
-            EmployerEmail.id, EmployerEmail.is_selected, EmployerEmail.status
-        )
+        .filter(db.or_(*conditions), EmployerEmail.id.notin_(ids("excluded_ids")))
+        .with_entities(EmployerEmail.id)
         .order_by(EmployerEmail.id.asc())
+        .limit(limit)
     )
-    return [
-        rid
-        for rid, is_selected, status in rows
-        if rid not in excluded
-        and (
-            rid in included
-            or mode == "all"
-            or (mode == "default" and is_selected and status == "valid")
-        )
-    ]
+    return [row.id for row in rows]
 
 
 @campaigns_bp.route("/ajax/email-lists/<int:list_id>/recipients")
 @login_required
 def api_list_recipients(list_id):
-    """Retourne une page d'adresses d'une liste."""
+    """Retourne les compteurs, et une page d'adresses seulement si demandée."""
     email_list = db.get_or_404(EmailList, list_id)
     base = _recipients_query(
         email_list.id, request.args.get("include_contacted") == "1"
     )
+
+    counts = {
+        "total": base.count(),
+        "default_count": base.filter(
+            EmployerEmail.is_selected.is_(True), EmployerEmail.status == "valid"
+        ).count(),
+    }
+    if request.args.get("show") != "1":
+        return jsonify(counts)
 
     q = base
     search = request.args.get("q", "").strip()
@@ -348,10 +357,7 @@ def api_list_recipients(list_id):
 
     return jsonify(
         {
-            "total": base.count(),
-            "default_count": base.filter(
-                EmployerEmail.is_selected.is_(True), EmployerEmail.status == "valid"
-            ).count(),
+            **counts,
             "page": pagination.page,
             "pages": pagination.pages,
             "found": pagination.total,
@@ -400,7 +406,7 @@ def start_campaign():
         flash("Ce client ne dispose pas d'une configuration Gmail complète.", "danger")
         return redirect(url_for("campaigns.list_campaigns"))
 
-    recipient_ids = _selected_recipient_ids(client.id, list_id)
+    recipient_ids = _selected_recipient_ids(client.id, list_id, send_limit)
     if not recipient_ids:
         flash("Veuillez sélectionner au moins un destinataire.", "warning")
         return redirect(url_for("campaigns.list_campaigns"))

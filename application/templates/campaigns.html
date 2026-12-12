@@ -90,12 +90,14 @@
               <span class="small fw-semibold">
                 Destinataires sélectionnés : <span id="campSelectedCount" class="text-primary">0</span>
               </span>
-              <input type="search" id="campSearch" class="form-control form-control-sm w-auto" placeholder="Rechercher..." />
+              <button type="button" class="btn btn-sm btn-outline-primary" id="campToggleList">Afficher les adresses</button>
+              <input type="search" id="campSearch" class="form-control form-control-sm w-auto d-none" placeholder="Rechercher..." />
               <div class="btn-group btn-group-sm">
                 <button type="button" class="btn btn-outline-primary" id="campSelectAllBtn">Tout sélectionner</button>
                 <button type="button" class="btn btn-outline-secondary" id="campDeselectAllBtn">Tout désélectionner</button>
               </div>
             </div>
+            <div id="campListPanel" class="d-none">
             <div
               id="campRecipientsList"
               class="border rounded p-2 bg-light"
@@ -105,6 +107,7 @@
               <button type="button" class="btn btn-sm btn-outline-secondary" id="campPrevPage">Précédent</button>
               <span class="small text-muted" id="campPageInfo"></span>
               <button type="button" class="btn btn-sm btn-outline-secondary" id="campNextPage">Suivant</button>
+            </div>
             </div>
           </div>
         </div>
@@ -475,6 +478,9 @@ document.addEventListener("DOMContentLoaded", function () {
   let totals = { total: 0, default_count: 0 };
   let currentPage = 1;
   let requestNumber = 0;
+  let showList = false;
+  const toggleListBtn = document.getElementById("campToggleList");
+  const listPanel = document.getElementById("campListPanel");
   const searchInput = document.getElementById("campSearch");
   const prevPageBtn = document.getElementById("campPrevPage");
   const nextPageBtn = document.getElementById("campNextPage");
@@ -557,6 +563,7 @@ document.addEventListener("DOMContentLoaded", function () {
       include_contacted: includeContacted.checked ? "1" : "0",
       page: page,
       q: searchInput.value.trim(),
+      show: showList ? "1" : "0",
     });
     const res = await fetch(`/ajax/email-lists/${listId}/recipients?${params}`);
     if (!res.ok || number !== requestNumber) return;
@@ -566,6 +573,12 @@ document.addEventListener("DOMContentLoaded", function () {
     totals = data;
     currentPage = data.page;
     recipientsWrapper.classList.remove("d-none");
+    if (!data.recipients) {
+      // Compteurs seuls : aucune adresse chargée
+      recipientsList.innerHTML = "";
+      updatePreview();
+      return;
+    }
     pageInfo.textContent = `Page ${data.page} / ${data.pages || 1} (${data.found} adresses)`;
     prevPageBtn.disabled = data.page <= 1;
     nextPageBtn.disabled = data.page >= data.pages;
@@ -684,6 +697,14 @@ document.addEventListener("DOMContentLoaded", function () {
       selection.excluded.delete(id);
       if (cb.checked !== base) (cb.checked ? selection.included : selection.excluded).add(id);
       updateSelectedCount();
+    });
+
+    toggleListBtn.addEventListener("click", () => {
+      showList = !showList;
+      listPanel.classList.toggle("d-none", !showList);
+      searchInput.classList.toggle("d-none", !showList);
+      toggleListBtn.textContent = showList ? "Masquer les adresses" : "Afficher les adresses";
+      loadRecipients(listSelect.value, 1);
     });
 
     let searchTimer;
