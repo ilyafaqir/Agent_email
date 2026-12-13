@@ -98,6 +98,7 @@ def parse_txt_content(raw_text: str) -> dict:
                         "email": normalized,
                         "status": "valid",
                         "is_selected": True,
+                        "already_contacted": False,
                         "company_name": infer_company_name(normalized),
                     }
                 )
@@ -108,6 +109,7 @@ def parse_txt_content(raw_text: str) -> dict:
                         "email": normalized,
                         "status": "invalid",
                         "is_selected": False,
+                        "already_contacted": False,
                         "company_name": "",
                     }
                 )
@@ -145,6 +147,7 @@ def parse_txt_content(raw_text: str) -> dict:
                             "email": normalized,
                             "status": "invalid",
                             "is_selected": False,
+                            "already_contacted": False,
                             "company_name": "",
                         }
                     )
@@ -169,6 +172,7 @@ def parse_txt_content(raw_text: str) -> dict:
                             "email": normalized,
                             "status": "invalid",
                             "is_selected": False,
+                            "already_contacted": False,
                             "company_name": "",
                         }
                     )
@@ -178,7 +182,34 @@ def parse_txt_content(raw_text: str) -> dict:
         "valid_count": valid_count,
         "invalid_count": invalid_count,
         "duplicates_removed": duplicates_removed,
+        "already_contacted_count": 0,
         "selected_count": valid_count,
+    }
+
+
+def mark_already_contacted(entries: list[dict], contacted_emails: set[str] | list[str]) -> dict:
+    """
+    Marque les entrées déjà présentes dans l'historique des emails contactés.
+    Désélectionne par défaut les emails déjà contactés pour éviter les doublons d'envoi.
+    """
+    normalized_contacted = {
+        (addr or "").strip().lower() for addr in contacted_emails if (addr or "").strip()
+    }
+    already_contacted_count = 0
+
+    for entry in entries:
+        addr = (entry.get("email") or "").strip().lower()
+        is_contacted = bool(addr and addr in normalized_contacted)
+        entry["already_contacted"] = is_contacted
+        if is_contacted:
+            already_contacted_count += 1
+            entry["is_selected"] = False
+
+    selected_count = sum(1 for item in entries if item.get("is_selected"))
+    return {
+        "entries": entries,
+        "already_contacted_count": already_contacted_count,
+        "selected_count": selected_count,
     }
 
 

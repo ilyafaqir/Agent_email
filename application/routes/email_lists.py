@@ -15,10 +15,28 @@ from routes import login_required
 from services.txt_parser import (
     infer_company_name,
     is_valid_email_format,
+    mark_already_contacted,
     parse_txt_content,
 )
 
 email_lists_bp = Blueprint("email_lists", __name__)
+
+
+def _get_contacted_emails_set(client_id: int) -> set[str]:
+    """Récupère l'ensemble des adresses déjà contactées pour ce client (toutes listes confondues)."""
+    rows = (
+        db.session.query(EmployerEmail.email)
+        .filter(
+            EmployerEmail.client_id == client_id,
+            EmployerEmail.status == "contacted",
+        )
+        .all()
+    )
+    return {
+        (row[0] or "").strip().lower()
+        for row in rows
+        if row and row[0] and row[0].strip()
+    }
 
 
 def _back_to_list(client_id, list_id):
@@ -160,6 +178,8 @@ def import_txt_list():
         raw_text = raw_bytes.decode("latin-1", errors="ignore")
 
     parsed = parse_txt_content(raw_text)
+    contacted_set = _get_contacted_emails_set(client.id)
+    marked = mark_already_contacted(parsed["entries"], contacted_set)
 
     if not list_name:
         list_name = txt_file.filename.rsplit(".", 1)[0]
@@ -174,24 +194,36 @@ def import_txt_list():
     db.session.add(email_list)
     db.session.flush()
 
-    # Insertion en masse rapide pour supporter plusieurs centaines ou milliers d'adresses
-    rows = [
-        EmployerEmail(
-            client_id=client.id,
-            list_id=email_list.id,
-            email=entry["email"],
-            company_name=entry["company_name"],
-            status=entry["status"],
-            is_selected=entry["is_selected"],
+    rows = []
+    valid_remaining_count = 0
+    for entry in marked["entries"]:
+        if entry.get("already_contacted"):
+            row_status = "contacted"
+            row_selected = False
+        else:
+            row_status = entry["status"]
+            row_selected = bool(entry["is_selected"])
+            if row_status == "valid":
+                valid_remaining_count += 1
+
+        rows.append(
+            EmployerEmail(
+                client_id=client.id,
+                list_id=email_list.id,
+                email=entry["email"],
+                company_name=entry["company_name"],
+                status=row_status,
+                is_selected=row_selected,
+            )
         )
-        for entry in parsed["entries"]
-    ]
+
     if rows:
         db.session.bulk_save_objects(rows)
     db.session.commit()
 
     flash(
-        f"Importation terminée : {parsed['valid_count']} valide(s), "
+        f"Importation terminée : {valid_remaining_count} valide(s) à contacter, "
+        f"{marked['already_contacted_count']} déjà contacté(s) ignoré(s), "
         f"{parsed['invalid_count']} invalide(s), "
         f"{parsed['duplicates_removed']} doublon(s) supprimé(s).",
         "success",
@@ -241,17 +273,29 @@ def add_manual_email(list_id):
         return _back_to_list(email_list.client_id, email_list.id)
 
     valid = is_valid_email_format(email_addr)
+    already_contacted = email_addr in _get_contacted_emails_set(email_list.client_id)
+
+    if already_contacted:
+        entry_status = "contacted"
+        entry_selected = False
+    else:
+        entry_status = "valid" if valid else "invalid"
+        entry_selected = valid
+
     entry = EmployerEmail(
         client_id=email_list.client_id,
         list_id=email_list.id,
         email=email_addr,
         company_name=company_name or (infer_company_name(email_addr) if valid else ""),
-        status="valid" if valid else "invalid",
-        is_selected=valid,
+        status=entry_status,
+        is_selected=entry_selected,
     )
     db.session.add(entry)
     db.session.commit()
-    flash("Adresse ajoutée à la liste.", "success")
+    if already_contacted:
+        flash("Adresse ajoutée, mais marquée comme déjà contactée (non sélectionnée).", "info")
+    else:
+        flash("Adresse ajoutée à la liste.", "success")
     return _back_to_list(email_list.client_id, email_list.id)
 
 
@@ -289,11 +333,17 @@ def edit_email_entry(list_id, email_id):
         return _back_to_list(entry.client_id, entry.list_id)
 
     valid = is_valid_email_format(new_email)
+    already_contacted = new_email in _get_contacted_emails_set(entry.client_id)
+
     entry.email = new_email
     entry.company_name = new_company or (infer_company_name(new_email) if valid else "")
     if entry.status != "contacted":
-        entry.status = "valid" if valid else "invalid"
-        entry.is_selected = valid
+        if already_contacted:
+            entry.status = "contacted"
+            entry.is_selected = False
+        else:
+            entry.status = "valid" if valid else "invalid"
+            entry.is_selected = valid
     db.session.commit()
     flash("Adresse modifiée.", "success")
     return _back_to_list(entry.client_id, entry.list_id)
