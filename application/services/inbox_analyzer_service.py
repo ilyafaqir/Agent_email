@@ -385,27 +385,35 @@ def fetch_inbox_messages_for_period(
     return messages
 
 
+def _normalize_search_text(text: str) -> str:
+    cleaned = (text or "").lower()
+    cleaned = cleaned.replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss")
+    cleaned = re.sub(r"\s+", " ", cleaned)
+    return cleaned.strip()
+
+
 def _is_auto_reply_or_ack(
     subject: str,
     body_text: str,
     attachments_summary: str = "",
 ) -> bool:
-    haystack = f"{subject}\n{body_text}\n{attachments_summary}".lower()
+    haystack = _normalize_search_text(f"{subject}\n{body_text}\n{attachments_summary}")
     patterns = (
-        r"\bautomatische\s+antwort\b",
-        r"\bautomatische\s+eingangsbestätigung\b",
-        r"\beingangsbestätigung\b",
-        r"\bempfangsbestätigung\b",
-        r"\bhaben\s+wir\s+erhalten\b",
-        r"\bunterlagen\s+sind\s+eingegangen\b",
+        r"automatische antwort",
+        r"automatische eingangsbestaetigung",
+        r"eingangsbestaetigung",
+        r"empfangsbestaetigung",
+        r"haben wir erhalten",
+        r"unterlagen sind eingegangen",
+        r"abwesenheitsbenachrichtigung",
         r"\babwesenheit\b",
         r"\babwesend\b",
-        r"\bout\s+of\s+office\b",
-        r"\bauto[- ]?reply\b",
-        r"\baccusé\s+de\s+réception\b",
-        r"\bbien\s+reçu\b",
+        r"out of office",
+        r"auto[- ]?reply",
+        r"accuse de reception",
+        r"bien recu",
     )
-    return any(re.search(pat, haystack, flags=re.IGNORECASE) for pat in patterns)
+    return any(re.search(pat, haystack) for pat in patterns)
 
 
 def _is_rejection_message(
@@ -413,18 +421,21 @@ def _is_rejection_message(
     body_text: str,
     attachments_summary: str = "",
 ) -> bool:
-    haystack = f"{subject}\n{body_text}\n{attachments_summary}".lower()
+    haystack = _normalize_search_text(f"{subject}\n{body_text}\n{attachments_summary}")
     patterns = (
         r"\babsage\b",
-        r"\bleider\s+müssen\s+wir\b",
-        r"\bleider\s+können\s+wir\b",
-        r"\bnicht\s+berücksichtigen\b",
-        r"\bplätze\s+(sind\s+)?(bereits\s+)?(voll|belegt|besetzt|vergeben)\b",
-        r"\bausbildungsplätze\s+(sind\s+)?(bereits\s+)?(voll|belegt|besetzt)\b",
+        r"nicht in die engere auswahl",
+        r"nicht in engere auswahl",
+        r"nicht beruecksichtigen",
+        r"leider muessen wir",
+        r"leider koennen wir",
+        r"leider nicht",
+        r"plaetze (sind )?(bereits )?(voll|belegt|besetzt|vergeben)",
+        r"ausbildungsplaetze (sind )?(bereits )?(voll|belegt|besetzt)",
         r"\brefus\b",
-        r"\bnous\s+ne\s+pouvons\s+malheureusement\s+pas\b",
+        r"nous ne pouvons malheureusement pas",
     )
-    return any(re.search(pat, haystack, flags=re.IGNORECASE) for pat in patterns)
+    return any(re.search(pat, haystack) for pat in patterns)
 
 
 def _detect_interview_intent(
@@ -432,21 +443,23 @@ def _detect_interview_intent(
     body_text: str,
     attachments_summary: str = "",
 ) -> bool:
-    haystack = f"{subject}\n{body_text}\n{attachments_summary}".lower()
-
     if _is_rejection_message(subject, body_text, attachments_summary):
         return False
 
-    strong_patterns = (
-        r"\bvorstellungsgespräch\b",
-        r"\bvorstellungsgesprach\b",
-        r"\bbewerbungsgespräch\b",
-        r"\bbewerbungsgesprach\b",
+    haystack = _normalize_search_text(f"{subject}\n{body_text}\n{attachments_summary}")
+    patterns = (
+        r"vorstellungsgespraech",
+        r"bewerbungsgespraech",
+        r"einladung zum",
+        r"einladung zu einem",
+        r"einladung zur",
+        r"einladung zu ihrem",
+        r"teams-besprechung",
+        r"teams\.microsoft\.com/meet",
         r"\bentretien\b",
         r"\binterview\b",
-        r"\beinladung\s+(zum|zu\s+einem|zur)\b",
     )
-    return any(re.search(pat, haystack, flags=re.IGNORECASE) for pat in strong_patterns)
+    return any(re.search(pat, haystack) for pat in patterns)
 
 
 def _normalize_category(
@@ -455,14 +468,14 @@ def _normalize_category(
     body_text: str = "",
     attachments_summary: str = "",
 ) -> str:
+    if _is_rejection_message(subject, body_text, attachments_summary):
+        return "refus"
+
     if _detect_interview_intent(subject, body_text, attachments_summary):
         return "entretien"
 
     if _is_auto_reply_or_ack(subject, body_text, attachments_summary):
         return "accuse_reception"
-
-    if _is_rejection_message(subject, body_text, attachments_summary):
-        return "refus"
 
     if isinstance(raw_category, str):
         normalized = raw_category.strip().lower()
@@ -495,15 +508,15 @@ def _normalize_verdict(
     body_text: str = "",
     attachments_summary: str = "",
 ) -> str:
+    if _is_rejection_message(subject, body_text, attachments_summary) or category == "refus":
+        return "negatif"
+
     if category == "entretien" or _detect_interview_intent(
         subject, body_text, attachments_summary
     ):
         return "positif"
 
-    if category in ("refus", "accuse_reception"):
-        return "negatif"
-
-    if _is_rejection_message(subject, body_text, attachments_summary) or _is_auto_reply_or_ack(
+    if category == "accuse_reception" or _is_auto_reply_or_ack(
         subject, body_text, attachments_summary
     ):
         return "negatif"
@@ -549,13 +562,13 @@ def _call_groq_single_key(
         'Utilise "positif" UNIQUEMENT pour une convocation ou invitation explicite à un entretien '
         '("Einladung zum Vorstellungsgespräch", "Vorstellungsgespräch", "Bewerbungsgespräch", "entretien", '
         '"interview"). '
-        'Utilise "negatif" pour tout refus ("Absage", places complètes/pourvues, "leider"), tout accusé de réception '
-        '("Eingangsbestätigung", confirmation de réception), toute réponse automatique ou absence ("Automatische Antwort", '
-        '"Abwesenheit", "out of office"), toute simple redirection vers un portail / liste de documents '
+        'Utilise "negatif" pour tout refus ("Absage", "nicht in die engere Auswahl", places complètes/pourvues, "leider"), '
+        'tout accusé de réception ("Eingangsbestätigung", confirmation de réception), toute réponse automatique ou absence '
+        '("Automatische Antwort", "Abwesenheit", "out of office"), toute simple redirection vers un portail / liste de documents '
         'ou toute information générale / publicité / newsletter.\n'
         '- "category" : une valeur parmi "entretien", "info_demandee", "accuse_reception", "refus", "autre". '
-        'Utilise "entretien" UNIQUEMENT s\'il y a une invitation ou mention explicite d\'entretien / Vorstellungsgespräch / interview ; '
-        'utilise "refus" pour les refus ; utilise "accuse_reception" pour les accusés de réception et réponses automatiques.\n'
+        'Utilise "entretien" UNIQUEMENT s\'il y a une invitation ou mention explicite d\'entretien / Vorstellungsgespräch / interview '
+        'sans refus ; utilise "refus" pour les refus ; utilise "accuse_reception" pour les accusés de réception et réponses automatiques.\n'
         '- "summary" : résumé clair et concis en français (1 à 2 phrases maximum). '
         'Ne génère aucune proposition ou suggestion de réponse.'
     )
