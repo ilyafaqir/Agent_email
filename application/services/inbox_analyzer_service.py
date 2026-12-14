@@ -385,20 +385,45 @@ def fetch_inbox_messages_for_period(
     return messages
 
 
-def _detect_interview_intent(
+def _is_auto_reply_or_ack(
     subject: str,
     body_text: str,
     attachments_summary: str = "",
 ) -> bool:
     haystack = f"{subject}\n{body_text}\n{attachments_summary}".lower()
     patterns = (
+        r"\bautomatische\s+antwort\b",
+        r"\bautomatische\s+eingangsbestätigung\b",
+        r"\beingangsbestätigung\b",
+        r"\bempfangsbestätigung\b",
+        r"\bhaben\s+wir\s+erhalten\b",
+        r"\bunterlagen\s+sind\s+eingegangen\b",
+        r"\babwesenheit\b",
+        r"\babwesend\b",
+        r"\bout\s+of\s+office\b",
+        r"\bauto[- ]?reply\b",
+        r"\baccusé\s+de\s+réception\b",
+        r"\bbien\s+reçu\b",
+    )
+    return any(re.search(pat, haystack, flags=re.IGNORECASE) for pat in patterns)
+
+
+def _detect_interview_intent(
+    subject: str,
+    body_text: str,
+    attachments_summary: str = "",
+) -> bool:
+    if _is_auto_reply_or_ack(subject, body_text, attachments_summary):
+        return False
+
+    haystack = f"{subject}\n{body_text}\n{attachments_summary}".lower()
+    patterns = (
         r"\bvorstellungsgespräch\b",
         r"\bbewerbungsgespräch\b",
-        r"\beinladung\b",
-        r"\btermin\b",
+        r"\beinladung\s+(zum|zu\s+einem)\s+(vorstellungsgespräch|bewerbungsgespräch|gespräch|interview)\b",
+        r"\btermin\s+(für|zum)\s+(vorstellungsgespräch|bewerbungsgespräch|gespräch|interview)\b",
         r"\bentretien\b",
         r"\binterview\b",
-        r"\bconvocation\b",
     )
     return any(re.search(pat, haystack, flags=re.IGNORECASE) for pat in patterns)
 
@@ -409,6 +434,11 @@ def _normalize_category(
     body_text: str = "",
     attachments_summary: str = "",
 ) -> str:
+    if _is_auto_reply_or_ack(subject, body_text, attachments_summary) and not _detect_interview_intent(
+        subject, body_text, attachments_summary
+    ):
+        return "accuse_reception"
+
     if isinstance(raw_category, str):
         normalized = raw_category.strip().lower()
         aliases = {
@@ -452,15 +482,18 @@ def _normalize_verdict(
     ):
         return "positif"
 
+    if category in ("accuse_reception", "refus", "autre"):
+        return "negatif"
+
+    if category == "info_demandee":
+        return "positif"
+
     if isinstance(raw_verdict, str):
         val = raw_verdict.strip().lower()
         if val in ("positif", "positive", "oui", "yes", "ja"):
             return "positif"
         if val in ("negatif", "négatif", "negative", "non", "no", "nein"):
             return "negatif"
-
-    if category in ("entretien", "info_demandee"):
-        return "positif"
 
     return "negatif"
 
@@ -488,17 +521,19 @@ def _call_groq_single_key(
     attachments_summary: str = "",
 ) -> dict[str, str]:
     system_prompt = (
-        "Tu es un assistant chargé de trier les réponses aux candidatures, "
+        "Tu es un assistant strict de tri des réponses aux candidatures, "
         "Ausbildungen et offres d'emploi (Allemagne, France, international). "
         "Analyse l'e-mail (en allemand, français, anglais, etc.) ainsi que les éventuelles pièces jointes "
         "et réponds EXCLUSIVEMENT avec un objet JSON valide contenant exactement ces 3 clés :\n"
-        '- "verdict" : "positif" si le message représente une opportunité, un intérêt, une convocation '
-        'ou une invitation à un entretien (ex. "Einladung zum Vorstellungsgespräch", "Vorstellungsgespräch", '
-        '"Bewerbungsgespräch", "entretien", "interview", "Termin") ou une demande d\'information utile ; '
-        '"negatif" s\'il s\'agit d\'un refus ("Absage", "leider müssen wir Ihnen mitteilen"), d\'une publicité, '
-        'd\'un spam/newsletter ou d\'un message non pertinent.\n'
+        '- "verdict" : utilise "positif" UNIQUEMENT pour une convocation/invitation explicite à un entretien '
+        '("Einladung zum Vorstellungsgespräch", "Vorstellungsgespräch", "Bewerbungsgespräch", "entretien", '
+        '"interview") ou une demande concrète d\'informations/documents supplémentaires pour faire avancer la candidature. '
+        'Utilise "negatif" pour tout accusé de réception ("Eingangsbestätigung", confirmation de réception de dossier), '
+        'toute réponse automatique ou message d\'absence ("Automatische Antwort", "Abwesenheit", "out of office"), '
+        'tout refus ("Absage") ou toute information générale / publicité / newsletter.\n'
         '- "category" : une valeur parmi "entretien", "info_demandee", "accuse_reception", "refus", "autre". '
-        'Utilise "entretien" pour toute invitation ou mention d\'un entretien / Vorstellungsgespräch / interview.\n'
+        'Utilise "accuse_reception" pour les accusés de réception et réponses automatiques de réception/absence, '
+        'et "entretien" uniquement pour un entretien ou une invitation d\'entretien.\n'
         '- "summary" : résumé clair et concis en français (1 à 2 phrases maximum). '
         'Ne génère aucune proposition ou suggestion de réponse.'
     )
