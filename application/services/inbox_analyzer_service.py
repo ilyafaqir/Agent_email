@@ -6,15 +6,21 @@ from email.header import decode_header
 from email.utils import parsedate_to_datetime
 from html import unescape
 import imaplib
+from io import BytesIO
 import json
 import os
 import re
 from typing import Any
-import urllib.error
-import urllib.request
+
+from groq import Groq
 
 from models import GroqApiKey, GroqRotationState, db
 from services.encryption import decrypt_password, encrypt_password
+
+try:
+    from pypdf import PdfReader
+except ImportError:
+    PdfReader = None
 
 VALID_CATEGORIES = (
     "entretien",
@@ -32,7 +38,14 @@ CATEGORY_LABELS: dict[str, str] = {
     "autre": "Autre",
 }
 
-GROQ_CHAT_COMPLETIONS_URL = "https://api.groq.com/openai/v1/chat/completions"
+VALID_PERIODS = ("today", "yesterday", "since_date", "all")
+
+PERIOD_LABELS: dict[str, str] = {
+    "today": "Depuis aujourd'hui",
+    "yesterday": "Depuis hier",
+    "since_date": "Depuis une date précise",
+    "all": "Tous les e-mails",
+}
 
 
 class InboxSyncError(Exception):
@@ -176,17 +189,50 @@ def _html_to_text(html_content: str) -> str:
     return cleaned.strip()
 
 
-def _extract_message_body(msg: email.message.Message) -> str:
+def _extract_pdf_text(pdf_bytes: bytes, max_chars: int = 1200) -> str:
+    if PdfReader is None or not pdf_bytes:
+        return ""
+    try:
+        reader = PdfReader(BytesIO(pdf_bytes))
+        chunks: list[str] = []
+        for page in reader.pages[:5]:
+            txt = (page.extract_text() or "").strip()
+            if txt:
+                chunks.append(txt)
+            if sum(len(c) for c in chunks) >= max_chars:
+                break
+        return " ".join(chunks)[:max_chars].strip()
+    except Exception:
+        return ""
+
+
+def _extract_body_and_attachments(msg: email.message.Message) -> tuple[str, str]:
     plain_chunks: list[str] = []
     html_chunks: list[str] = []
+    attachment_notes: list[str] = []
 
     if msg.is_multipart():
         for part in msg.walk():
-            disposition = str(part.get("Content-Disposition") or "").lower()
-            if "attachment" in disposition:
+            if part.is_multipart():
                 continue
-            content_type = part.get_content_type()
+            disposition = str(part.get("Content-Disposition") or "").lower()
+            filename = _decode_mime_words(part.get_filename())
+            content_type = (part.get_content_type() or "").lower()
             payload = part.get_payload(decode=True)
+
+            is_attachment = "attachment" in disposition or bool(filename)
+            if is_attachment:
+                size_kb = round(len(payload) / 1024, 1) if isinstance(payload, bytes) else 0.0
+                note = f"{filename or 'piece_jointe'} ({content_type}, {size_kb} Ko)"
+                if (content_type == "application/pdf" or filename.lower().endswith(".pdf")) and isinstance(
+                    payload, bytes
+                ):
+                    extracted = _extract_pdf_text(payload)
+                    if extracted:
+                        note += f" — Extrait : {extracted}"
+                attachment_notes.append(note)
+                continue
+
             if not isinstance(payload, bytes):
                 continue
             charset = part.get_content_charset() or "utf-8"
@@ -221,7 +267,7 @@ def _extract_message_body(msg: email.message.Message) -> str:
 
     body = re.sub(r"\r\n", "\n", body)
     body = re.sub(r"\n{3,}", "\n\n", body).strip()
-    return body
+    return body, " | ".join(attachment_notes)
 
 
 def _parse_received_at(date_header: str | None) -> datetime | None:
@@ -236,34 +282,49 @@ def _parse_received_at(date_header: str | None) -> datetime | None:
         return None
 
 
-def fetch_recent_gmail_messages(
+def _build_imap_search_criteria(period: str, cutoff_utc: datetime | None) -> list[str]:
+    if period == "all" or cutoff_utc is None:
+        return ["ALL"]
+    imap_date = cutoff_utc.strftime("%d-%b-%Y")
+    return ["SINCE", imap_date]
+
+
+def fetch_inbox_messages_for_period(
     gmail_address: str,
     app_password: str,
-    limit: int = 10,
+    period: str = "today",
+    cutoff_utc: datetime | None = None,
+    max_messages: int = 200,
     imap_host: str = "imap.gmail.com",
     imap_port: int = 993,
-    timeout: int = 20,
+    timeout: int = 25,
 ) -> list[dict[str, Any]]:
-    """Récupère les derniers messages de la boîte de réception via IMAP SSL."""
-    safe_limit = max(1, min(limit, 50))
+    """
+    Récupère les e-mails de la boîte de réception (INBOX uniquement, jamais Spam)
+    selon la période demandée, sans modifier ni supprimer les messages originaux.
+    """
+    safe_limit = max(1, min(max_messages, 500))
     messages: list[dict[str, Any]] = []
     client: imaplib.IMAP4_SSL | None = None
 
     try:
         client = imaplib.IMAP4_SSL(imap_host, imap_port, timeout=timeout)
         client.login(gmail_address.strip(), app_password)
+
+        # Sélection stricte de INBOX en lecture seule (aucun accès au dossier Spam)
         status, _ = client.select("INBOX", readonly=True)
         if status != "OK":
             raise InboxSyncError("Impossible d'ouvrir le dossier INBOX.")
 
-        status, search_data = client.search(None, "ALL")
+        criteria = _build_imap_search_criteria(period, cutoff_utc)
+        status, search_data = client.search(None, *criteria)
         if status != "OK" or not search_data or not search_data[0]:
             return []
 
         msg_ids = search_data[0].split()
-        recent_ids = msg_ids[-safe_limit:] if len(msg_ids) > safe_limit else msg_ids
+        candidate_ids = msg_ids[-safe_limit:] if len(msg_ids) > safe_limit else msg_ids
 
-        for raw_id in reversed(recent_ids):
+        for raw_id in reversed(candidate_ids):
             uid = raw_id.decode("utf-8", errors="ignore").strip()
             if not uid:
                 continue
@@ -282,10 +343,16 @@ def fetch_recent_gmail_messages(
                 continue
 
             parsed_msg = email.message_from_bytes(raw_bytes)
+            received_at = _parse_received_at(parsed_msg.get("Date"))
+
+            # Filtrage horaire précis si une borne temporelle est définie
+            if period != "all" and cutoff_utc is not None and received_at is not None:
+                if received_at < cutoff_utc:
+                    continue
+
             sender = _decode_mime_words(parsed_msg.get("From"))[:255]
             subject = _decode_mime_words(parsed_msg.get("Subject"))[:500]
-            received_at = _parse_received_at(parsed_msg.get("Date"))
-            body_text = _extract_message_body(parsed_msg)
+            body_text, attachments_summary = _extract_body_and_attachments(parsed_msg)
 
             messages.append(
                 {
@@ -294,6 +361,7 @@ def fetch_recent_gmail_messages(
                     "subject": subject or "(Sans objet)",
                     "received_at": received_at,
                     "body_text": body_text[:4000],
+                    "attachments_summary": attachments_summary[:1000],
                 }
             )
     except InboxSyncError:
@@ -333,84 +401,77 @@ def _normalize_category(raw_category: Any) -> str:
     return normalized if normalized in VALID_CATEGORIES else "autre"
 
 
+def _normalize_verdict(raw_verdict: Any, category: str) -> str:
+    if isinstance(raw_verdict, str):
+        val = raw_verdict.strip().lower()
+        if val in ("positif", "positive", "oui", "yes"):
+            return "positif"
+        if val in ("negatif", "négatif", "negative", "non", "no"):
+            return "negatif"
+    if category in ("entretien", "info_demandee"):
+        return "positif"
+    return "negatif"
+
+
 def _call_groq_single_key(
     api_key: str,
     model: str,
     sender_email: str,
     subject: str,
     body_text: str,
-    timeout: int = 30,
+    attachments_summary: str = "",
 ) -> dict[str, str]:
     system_prompt = (
-        "Tu es un assistant professionnel spécialisé dans le suivi de candidatures "
-        "(notamment vers des employeurs en Allemagne, en France ou à l'international). "
-        "Analyse l'email reçu et réponds UNIQUEMENT avec un objet JSON valide contenant "
-        "exactement ces trois clés :\n"
+        "Tu es un assistant spécialisé dans le tri de réponses à des candidatures "
+        "(Allemagne, France, international). Analyse l'e-mail et ses éventuelles pièces jointes, "
+        "puis réponds UNIQUEMENT avec un objet JSON valide contenant exactement ces 4 clés :\n"
+        '- "verdict": "positif" si le message présente une opportunité, un intérêt, une invitation '
+        'à entretien ou une demande d\'information utile ; "negatif" si c\'est un refus, '
+        'une publicité, du spam/newsletter ou sans intérêt.\n'
         '- "category": une valeur parmi "entretien", "info_demandee", "accuse_reception", "refus", "autre".\n'
-        '- "summary": un résumé clair, objectif et concis en français (1 à 2 phrases maximum).\n'
-        '- "suggested_reply": une proposition de réponse polie et professionnelle rédigée dans la même langue '
-        "que l'email reçu (ou vide si aucune réponse n'est pertinente, par exemple pour un refus)."
+        '- "summary": résumé clair et concis en français (1 à 2 phrases max).\n'
+        '- "suggested_reply": proposition de réponse polie dans la même langue que l\'e-mail (ou "" si inutile).'
     )
 
+    attachment_block = (
+        f"\nPièces jointes : {attachments_summary[:800]}" if attachments_summary else ""
+    )
     user_prompt = (
         f"Expéditeur : {sender_email}\n"
-        f"Objet : {subject}\n"
-        f"Contenu de l'email :\n{body_text[:2800] if body_text else '(Contenu vide)'}"
-    )
-
-    request_body = {
-        "model": model,
-        "temperature": 0.2,
-        "max_tokens": 600,
-        "response_format": {"type": "json_object"},
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt},
-        ],
-    }
-
-    req = urllib.request.Request(
-        GROQ_CHAT_COMPLETIONS_URL,
-        data=json.dumps(request_body).encode("utf-8"),
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-            "User-Agent": "BewerbungHub/1.0",
-        },
-        method="POST",
+        f"Objet : {subject}{attachment_block}\n"
+        f"Contenu :\n{body_text[:2600] if body_text else '(Contenu vide)'}"
     )
 
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            raw_response = resp.read().decode("utf-8", errors="replace")
-    except urllib.error.HTTPError as exc:
-        err_msg = exc.read().decode("utf-8", errors="replace")[:300]
-        raise GroqAnalysisError(f"Erreur HTTP Groq ({exc.code}) : {err_msg}") from exc
-    except urllib.error.URLError as exc:
-        raise GroqAnalysisError(f"Erreur réseau lors de l'appel à l'API Groq : {exc.reason}") from exc
-    except Exception as exc:
-        raise GroqAnalysisError(f"Erreur lors de l'appel à l'API Groq : {exc}") from exc
-
-    try:
-        api_data = json.loads(raw_response)
-        content = (api_data["choices"][0]["message"].get("content") or "").strip()
+        client = Groq(api_key=api_key)
+        response = client.chat.completions.create(
+            model=model,
+            temperature=0.2,
+            max_tokens=600,
+            response_format={"type": "json_object"},
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+        )
+        content = (response.choices[0].message.content or "").strip()
         payload = json.loads(content)
         if not isinstance(payload, dict):
             raise GroqAnalysisError("La réponse JSON de Groq n'est pas un objet.")
     except GroqAnalysisError:
         raise
-    except (KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
+    except json.JSONDecodeError as exc:
         raise GroqAnalysisError(f"Réponse JSON invalide retournée par Groq : {exc}") from exc
+    except Exception as exc:
+        raise GroqAnalysisError(f"Erreur lors de l'appel à l'API Groq : {exc}") from exc
 
     category = _normalize_category(payload.get("category"))
-    summary = str(payload.get("summary") or "").strip()
+    verdict = _normalize_verdict(payload.get("verdict"), category)
+    summary = str(payload.get("summary") or "").strip() or "E-mail analysé."
     suggested_reply = str(payload.get("suggested_reply") or "").strip()
 
-    if not summary:
-        summary = "Email analysé sans résumé détaillé fourni."
-
     return {
+        "verdict": verdict,
         "category": category,
         "summary": summary,
         "suggested_reply": suggested_reply,
@@ -423,10 +484,11 @@ def analyze_email_round_robin(
     body_text: str,
     keys_pool: list[str],
     rotation_index: int,
+    attachments_summary: str = "",
     model: str | None = None,
 ) -> tuple[dict[str, str], int, str]:
     """
-    Analyse UN email avec la clé suivante selon l'ordre Round Robin.
+    Analyse UN e-mail avec la clé suivante selon l'ordre Round Robin.
     Retourne : (résultat, nouvel_index_persistant, étiquette_clé_utilisée).
     """
     if not keys_pool:
@@ -451,6 +513,7 @@ def analyze_email_round_robin(
                 sender_email=sender_email,
                 subject=subject,
                 body_text=body_text,
+                attachments_summary=attachments_summary,
             )
             next_idx = (idx + 1) % pool_len
             return result, next_idx, key_label

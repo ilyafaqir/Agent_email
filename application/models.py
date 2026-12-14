@@ -64,6 +64,18 @@ class Client(db.Model):
         lazy=True,
         cascade="all, delete-orphan",
     )
+    inbound_emails = db.relationship(
+        "InboundEmail",
+        backref="client",
+        lazy=True,
+        cascade="all, delete-orphan",
+    )
+    positive_inbound_emails = db.relationship(
+        "PositiveInboundEmail",
+        backref="client",
+        lazy=True,
+        cascade="all, delete-orphan",
+    )
 
     @property
     def full_name(self):
@@ -257,6 +269,8 @@ class GroqRotationState(db.Model):
 
 
 class InboundEmail(db.Model):
+    """Historique permanent de tous les e-mails déjà traités (positifs et négatifs)."""
+
     __tablename__ = "inbound_emails"
 
     id = db.Column(db.Integer, primary_key=True)
@@ -269,19 +283,55 @@ class InboundEmail(db.Model):
     body_excerpt = db.Column(db.Text, default="")
     received_at = db.Column(db.DateTime, nullable=True)
 
-    # Résultat de l'analyse Groq
+    # Verdict binaire ("positif" ou "negatif") + catégorie détaillée
+    verdict = db.Column(db.String(20), default="negatif", nullable=False, index=True)
     category = db.Column(db.String(50), default="autre", nullable=False)
     summary = db.Column(db.Text, default="")
     suggested_reply = db.Column(db.Text, default="")
+    attachments_summary = db.Column(db.Text, default="")
     analysis_error = db.Column(db.Text, default="")
 
     analyzed_at = db.Column(db.DateTime, default=utc_now, nullable=False)
     created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
 
-    client = db.relationship(
-        "Client", backref=db.backref("inbound_emails", lazy=True)
+    positive_entry = db.relationship(
+        "PositiveInboundEmail",
+        backref="inbound_email",
+        uselist=False,
+        cascade="all, delete-orphan",
     )
 
     __table_args__ = (
         db.UniqueConstraint("client_id", "uid", name="uq_client_inbound_uid"),
+    )
+
+
+class PositiveInboundEmail(db.Model):
+    """Stockage dédié exclusivement aux e-mails classés comme POSITIFS."""
+
+    __tablename__ = "positive_inbound_emails"
+
+    id = db.Column(db.Integer, primary_key=True)
+    client_id = db.Column(
+        db.Integer, db.ForeignKey("clients.id"), nullable=False, index=True
+    )
+    inbound_email_id = db.Column(
+        db.Integer,
+        db.ForeignKey("inbound_emails.id"),
+        nullable=False,
+        unique=True,
+    )
+    uid = db.Column(db.String(120), nullable=False)
+    sender_email = db.Column(db.String(255), nullable=False)
+    subject = db.Column(db.String(500), default="")
+    received_at = db.Column(db.DateTime, nullable=True)
+    category = db.Column(db.String(50), default="entretien", nullable=False)
+    summary = db.Column(db.Text, default="")
+    suggested_reply = db.Column(db.Text, default="")
+    attachments_summary = db.Column(db.Text, default="")
+    body_excerpt = db.Column(db.Text, default="")
+    processed_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+
+    __table_args__ = (
+        db.UniqueConstraint("client_id", "uid", name="uq_client_positive_uid"),
     )
