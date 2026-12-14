@@ -420,6 +420,20 @@ def classify_verdict_simple(
     if any(re.search(p, txt) for p in negatif_patterns):
         return "negatif"
 
+    neutre_patterns = (
+        r"\bd\.vinci\b",
+        r"bewerbungsportal",
+        r"online[- ]?portal",
+        r"karriereportal",
+        r"eingangsbestaetigung",
+        r"empfangsbestaetigung",
+        r"automatische antwort",
+        r"out of office",
+        r"abwesenheitsnotiz",
+    )
+    if any(re.search(p, txt) for p in neutre_patterns):
+        return "neutre"
+
     positif_patterns = (
         r"vorstellungsgespraech",
         r"bewerbungsgespraech",
