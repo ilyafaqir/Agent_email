@@ -385,186 +385,62 @@ def fetch_inbox_messages_for_period(
     return messages
 
 
-def _normalize_search_text(text: str) -> str:
-    cleaned = (text or "").lower()
-    cleaned = cleaned.replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss")
-    cleaned = re.sub(r"\s+", " ", cleaned)
-    return cleaned.strip()
+def _clean_text(text: str) -> str:
+    t = (text or "").lower()
+    t = t.replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss")
+    return re.sub(r"\s+", " ", t).strip()
 
 
-def _is_auto_reply_or_ack(
+def classify_verdict_simple(
     subject: str,
     body_text: str,
     attachments_summary: str = "",
-) -> bool:
-    haystack = _normalize_search_text(f"{subject}\n{body_text}\n{attachments_summary}")
-    patterns = (
-        r"automatische antwort",
-        r"automatische eingangsbestaetigung",
-        r"eingangsbestaetigung",
-        r"empfangsbestaetigung",
-        r"haben wir erhalten",
-        r"unterlagen sind eingegangen",
-        r"abwesenheitsbenachrichtigung",
-        r"\babwesenheit\b",
-        r"\babwesend\b",
-        r"out of office",
-        r"auto[- ]?reply",
-        r"accuse de reception",
-        r"bien recu",
-        r"pruefung der unterlagen",
-        r"durchsicht aller eingehenden bewerbungen",
-        r"noch einige zeit in anspruch nehmen",
-        r"ueber das weitere vorgehen informieren",
-        r"zu gegebener zeit",
-        r"meldung machen",
-    )
-    return any(re.search(pat, haystack) for pat in patterns)
+) -> str:
+    """Retourne uniquement 'positif', 'negatif' ou 'neutre'."""
+    txt = _clean_text(f"{subject}\n{body_text}\n{attachments_summary}")
 
-
-def _is_rejection_message(
-    subject: str,
-    body_text: str,
-    attachments_summary: str = "",
-) -> bool:
-    haystack = _normalize_search_text(f"{subject}\n{body_text}\n{attachments_summary}")
-    patterns = (
+    negatif_patterns = (
         r"\babsage\b",
-        r"muessen ihnen deshalb absagen",
+        r"muss(en)? ihnen .* absag",
         r"nicht in die engere auswahl",
-        r"nicht in engere auswahl",
         r"nicht beruecksichtigen",
-        r"nicht besetzen",
-        r"keinen ausbildungsplatz anbieten",
-        r"leider muessen wir",
-        r"leider koennen wir",
-        r"leider nicht",
-        r"plaetze (sind )?(bereits )?(voll|belegt|besetzt|vergeben)",
-        r"ausbildungsplaetze (sind )?(bereits )?(voll|belegt|besetzt)",
+        r"keinen (ausbildungs)?platz .* anbieten",
+        r"aus internen gruenden",
+        r"zu meinem bedauern",
+        r"begrenzte anzahl .* schueler",
+        r"bereits ausgelastet",
+        r"plaetze .* (voll|belegt|besetzt|vergeben)",
         r"alle ausbildungsplaetze .* vergeben",
-        r"uns fuer andere .* entschieden haben",
+        r"uns fuer andere .* entschieden",
         r"andere interessenten",
-        r"bereits (abgeschlossen|beendet|besetzt|vergeben)",
-        r"keine (freie )?stelle",
+        r"bereits (abgeschlossen|beendet)",
         r"\brefus\b",
         r"nous ne pouvons malheureusement pas",
     )
-    return any(re.search(pat, haystack) for pat in patterns)
+    if any(re.search(p, txt) for p in negatif_patterns):
+        return "negatif"
 
-
-def _is_portal_redirect_or_info_only(
-    subject: str,
-    body_text: str,
-    attachments_summary: str = "",
-) -> bool:
-    haystack = _normalize_search_text(f"{subject}\n{body_text}\n{attachments_summary}")
-    portal_patterns = (
-        r"bewerbungsportal",
-        r"online[- ]?portal",
-        r"karriereportal",
-        r"\bd\.vinci\b",
-        r"bitte (ausschliesslich )?(ueber|auf) (unser )?(online-)?portal",
-        r"bewerbung (nur )?(ueber|auf) (das )?portal",
-        r"system eingereicht werden",
-    )
-    return any(re.search(pat, haystack) for pat in portal_patterns)
-
-
-def _detect_interview_intent(
-    subject: str,
-    body_text: str,
-    attachments_summary: str = "",
-) -> bool:
-    if _is_rejection_message(subject, body_text, attachments_summary):
-        return False
-    if _is_auto_reply_or_ack(subject, body_text, attachments_summary):
-        return False
-    if _is_portal_redirect_or_info_only(subject, body_text, attachments_summary):
-        return False
-
-    haystack = _normalize_search_text(f"{subject}\n{body_text}\n{attachments_summary}")
-    patterns = (
+    positif_patterns = (
         r"vorstellungsgespraech",
         r"bewerbungsgespraech",
-        r"einladung zum",
-        r"einladung zu einem",
-        r"einladung zur",
-        r"einladung zu ihrem",
+        r"einladung (zum|zu einem|zur|zu ihrem)",
         r"teams-besprechung",
         r"teams\.microsoft\.com/meet",
         r"\bentretien\b",
         r"\binterview\b",
     )
-    return any(re.search(pat, haystack) for pat in patterns)
-
-
-def _normalize_category(
-    raw_category: Any,
-    subject: str = "",
-    body_text: str = "",
-    attachments_summary: str = "",
-) -> str:
-    if _is_rejection_message(subject, body_text, attachments_summary):
-        return "refus"
-
-    if _is_auto_reply_or_ack(subject, body_text, attachments_summary):
-        return "accuse_reception"
-
-    if _is_portal_redirect_or_info_only(subject, body_text, attachments_summary):
-        return "autre"
-
-    if _detect_interview_intent(subject, body_text, attachments_summary):
-        return "entretien"
-
-    if isinstance(raw_category, str):
-        normalized = raw_category.strip().lower()
-        aliases = {
-            "interview": "entretien",
-            "entretien_embauche": "entretien",
-            "vorstellungsgesprach": "entretien",
-            "vorstellungsgespräch": "entretien",
-            "positive": "entretien",
-            "info": "info_demandee",
-            "information": "info_demandee",
-            "question": "info_demandee",
-            "accusé_reception": "accuse_reception",
-            "accuse": "accuse_reception",
-            "auto_reply": "accuse_reception",
-            "rejection": "refus",
-            "rejected": "refus",
-        }
-        normalized = aliases.get(normalized, normalized)
-        if normalized in VALID_CATEGORIES:
-            return normalized
-
-    return "autre"
-
-
-def _normalize_verdict(
-    raw_verdict: Any,
-    category: str,
-    subject: str = "",
-    body_text: str = "",
-    attachments_summary: str = "",
-) -> str:
-    if _is_rejection_message(subject, body_text, attachments_summary) or category == "refus":
-        return "negatif"
-
-    if _is_auto_reply_or_ack(subject, body_text, attachments_summary) or category == "accuse_reception":
-        return "negatif"
-
-    if _is_portal_redirect_or_info_only(subject, body_text, attachments_summary):
-        return "negatif"
-
-    if _detect_interview_intent(subject, body_text, attachments_summary):
+    if any(re.search(p, txt) for p in positif_patterns):
         return "positif"
 
-    if category == "entretien" and isinstance(raw_verdict, str):
-        val = raw_verdict.strip().lower()
-        if val in ("positif", "positive", "oui", "yes", "ja"):
-            return "positif"
+    return "neutre"
 
-    return "negatif"
+
+def _verdict_to_category(verdict: str) -> str:
+    if verdict == "positif":
+        return "entretien"
+    if verdict == "negatif":
+        return "refus"
+    return "autre"
 
 
 def _build_candidate_models(preferred_model: str) -> list[str]:
@@ -589,28 +465,14 @@ def _call_groq_single_key(
     body_text: str,
     attachments_summary: str = "",
 ) -> dict[str, str]:
-    system_prompt = (
-        "Tu es un assistant strict de tri des réponses aux candidatures, "
-        "Ausbildungen et offres d'emploi (Allemagne, France, international). "
-        "Analyse l'e-mail (en allemand, français, anglais, etc.) ainsi que les éventuelles pièces jointes "
-        "et réponds EXCLUSIVEMENT avec un objet JSON valide contenant exactement ces 3 clés :\n"
-        '- "verdict" : écris OBLIGATOIREMENT "positif" ou "negatif" en français. '
-        'Utilise "positif" UNIQUEMENT pour une convocation ou invitation explicite à un entretien '
-        '("Einladung zum Vorstellungsgespräch", "Vorstellungsgespräch", "Bewerbungsgespräch", "entretien", '
-        '"interview"). '
-        'Utilise "negatif" pour tout refus ("Absage", "nicht in die engere Auswahl", places complètes/pourvues, '
-        'recrutement déjà terminé/clos, "leider"), '
-        'tout accusé de réception ("Eingangsbestätigung", confirmation de réception, examen ultérieur), '
-        'toute réponse automatique ou absence ("Automatische Antwort", "Abwesenheit", "out of office"), '
-        'toute simple redirection vers un portail / liste de documents '
-        'ou toute information générale / publicité / newsletter.\n'
-        '- "category" : une valeur parmi "entretien", "info_demandee", "accuse_reception", "refus", "autre". '
-        'Utilise "entretien" UNIQUEMENT s\'il y a une invitation ou mention explicite d\'entretien / Vorstellungsgespräch / interview '
-        'sans refus ; utilise "refus" pour les refus ; utilise "accuse_reception" pour les accusés de réception et réponses automatiques.\n'
-        '- "summary" : résumé clair et concis en français (1 à 2 phrases maximum). '
-        'Ne génère aucune proposition ou suggestion de réponse.'
-    )
+    verdict = classify_verdict_simple(subject, body_text, attachments_summary)
+    category = _verdict_to_category(verdict)
 
+    system_prompt = (
+        "Tu es un assistant de résumé d'e-mails de candidature. "
+        "Réponds EXCLUSIVEMENT avec un objet JSON contenant uniquement la clé \"summary\" "
+        "(1 à 2 phrases concises en français)."
+    )
     attachment_block = (
         f"\nPièces jointes : {attachments_summary[:800]}" if attachments_summary else ""
     )
@@ -620,16 +482,17 @@ def _call_groq_single_key(
         f"Contenu :\n{body_text[:2600] if body_text else '(Aucun contenu)'}"
     )
 
+    summary = "E-mail analysé."
     client = Groq(api_key=api_key)
     last_exc: Exception | None = None
-    payload: dict[str, Any] | None = None
+    succeeded = False
 
     for candidate_model in _build_candidate_models(model):
         try:
             response = client.chat.completions.create(
                 model=candidate_model,
                 temperature=0.1,
-                max_tokens=400,
+                max_tokens=200,
                 response_format={"type": "json_object"},
                 messages=[
                     {"role": "system", "content": system_prompt},
@@ -638,39 +501,18 @@ def _call_groq_single_key(
             )
             content = (response.choices[0].message.content or "").strip()
             parsed = json.loads(content)
-            if not isinstance(parsed, dict):
-                raise GroqAnalysisError("La réponse JSON de Groq n'est pas un objet.")
-            payload = parsed
+            if isinstance(parsed, dict) and parsed.get("summary"):
+                summary = str(parsed["summary"]).strip()
+            succeeded = True
             break
-        except json.JSONDecodeError as exc:
-            raise GroqAnalysisError(f"Réponse JSON invalide de Groq : {exc}") from exc
-        except GroqAnalysisError:
-            raise
         except Exception as exc:
             last_exc = exc
             if _is_model_not_found_error(exc):
                 continue
             raise GroqAnalysisError(f"Erreur lors de l'appel à l'API Groq : {exc}") from exc
 
-    if payload is None:
-        raise GroqAnalysisError(
-            f"Erreur lors de l'appel à l'API Groq : {last_exc or 'Aucun modèle disponible.'}"
-        )
-
-    category = _normalize_category(
-        payload.get("category"),
-        subject=subject,
-        body_text=body_text,
-        attachments_summary=attachments_summary,
-    )
-    verdict = _normalize_verdict(
-        payload.get("verdict"),
-        category=category,
-        subject=subject,
-        body_text=body_text,
-        attachments_summary=attachments_summary,
-    )
-    summary = str(payload.get("summary") or "").strip() or "E-mail analysé."
+    if not succeeded and last_exc is not None:
+        raise GroqAnalysisError(f"Erreur lors de l'appel à l'API Groq : {last_exc}")
 
     return {
         "verdict": verdict,
