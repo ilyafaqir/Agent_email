@@ -488,28 +488,28 @@ def _call_groq_single_key(
     attachments_summary: str = "",
 ) -> dict[str, str]:
     system_prompt = (
-        "Du bist ein Assistent für die Sortierung von Antworten auf Bewerbungen, "
-        "Ausbildungen und Stellenangebote (Deutschland, Frankreich, international). "
-        "Analysiere die E-Mail (auf Deutsch, Französisch, Englisch usw.) sowie eventuelle Anhänge "
-        "und antworte AUSSCHLIESSLICH mit einem gültigen JSON-Objekt mit genau diesen 4 Schlüsseln:\n"
-        '- "verdict": "positif", wenn die Nachricht eine Chance, Interesse, eine Einladung zu einem '
-        'Vorstellungsgespräch (z. B. "Einladung zum Vorstellungsgespräch", "Vorstellungsgespräch", '
-        '"Bewerbungsgespräch", "entretien", "interview", "Termin") oder eine hilfreiche Rückfrage enthält; '
-        '"negatif", wenn es eine Absage ("Absage", "leider müssen wir Ihnen mitteilen"), Werbung, '
-        'Spam/Newsletter oder irrelevant ist.\n'
-        '- "category": ein Wert aus "entretien", "info_demandee", "accuse_reception", "refus", "autre". '
-        'Verwende "entretien" für jede Einladung oder Erwähnung eines Vorstellungsgesprächs/Interviews.\n'
-        '- "summary": klare, knappe Zusammenfassung auf Deutsch (maximal 1 bis 2 Sätze).\n'
-        '- "suggested_reply": höflicher Antwortentwurf in derselben Sprache wie die E-Mail (oder "" falls nicht nötig).'
+        "Tu es un assistant chargé de trier les réponses aux candidatures, "
+        "Ausbildungen et offres d'emploi (Allemagne, France, international). "
+        "Analyse l'e-mail (en allemand, français, anglais, etc.) ainsi que les éventuelles pièces jointes "
+        "et réponds EXCLUSIVEMENT avec un objet JSON valide contenant exactement ces 3 clés :\n"
+        '- "verdict" : "positif" si le message représente une opportunité, un intérêt, une convocation '
+        'ou une invitation à un entretien (ex. "Einladung zum Vorstellungsgespräch", "Vorstellungsgespräch", '
+        '"Bewerbungsgespräch", "entretien", "interview", "Termin") ou une demande d\'information utile ; '
+        '"negatif" s\'il s\'agit d\'un refus ("Absage", "leider müssen wir Ihnen mitteilen"), d\'une publicité, '
+        'd\'un spam/newsletter ou d\'un message non pertinent.\n'
+        '- "category" : une valeur parmi "entretien", "info_demandee", "accuse_reception", "refus", "autre". '
+        'Utilise "entretien" pour toute invitation ou mention d\'un entretien / Vorstellungsgespräch / interview.\n'
+        '- "summary" : résumé clair et concis en français (1 à 2 phrases maximum). '
+        'Ne génère aucune proposition ou suggestion de réponse.'
     )
 
     attachment_block = (
-        f"\nAnhänge: {attachments_summary[:800]}" if attachments_summary else ""
+        f"\nPièces jointes : {attachments_summary[:800]}" if attachments_summary else ""
     )
     user_prompt = (
-        f"Absender: {sender_email}\n"
-        f"Betreff: {subject}{attachment_block}\n"
-        f"Inhalt:\n{body_text[:2600] if body_text else '(Kein Inhalt)'}"
+        f"Expéditeur : {sender_email}\n"
+        f"Objet : {subject}{attachment_block}\n"
+        f"Contenu :\n{body_text[:2600] if body_text else '(Aucun contenu)'}"
     )
 
     client = Groq(api_key=api_key)
@@ -521,7 +521,7 @@ def _call_groq_single_key(
             response = client.chat.completions.create(
                 model=candidate_model,
                 temperature=0.1,
-                max_tokens=600,
+                max_tokens=400,
                 response_format={"type": "json_object"},
                 messages=[
                     {"role": "system", "content": system_prompt},
@@ -531,22 +531,22 @@ def _call_groq_single_key(
             content = (response.choices[0].message.content or "").strip()
             parsed = json.loads(content)
             if not isinstance(parsed, dict):
-                raise GroqAnalysisError("Die JSON-Antwort von Groq ist kein Objekt.")
+                raise GroqAnalysisError("La réponse JSON de Groq n'est pas un objet.")
             payload = parsed
             break
         except json.JSONDecodeError as exc:
-            raise GroqAnalysisError(f"Ungültige JSON-Antwort von Groq: {exc}") from exc
+            raise GroqAnalysisError(f"Réponse JSON invalide de Groq : {exc}") from exc
         except GroqAnalysisError:
             raise
         except Exception as exc:
             last_exc = exc
             if _is_model_not_found_error(exc):
                 continue
-            raise GroqAnalysisError(f"Fehler beim Aufruf der Groq-API: {exc}") from exc
+            raise GroqAnalysisError(f"Erreur lors de l'appel à l'API Groq : {exc}") from exc
 
     if payload is None:
         raise GroqAnalysisError(
-            f"Fehler beim Aufruf der Groq-API: {last_exc or 'Kein Modell verfügbar.'}"
+            f"Erreur lors de l'appel à l'API Groq : {last_exc or 'Aucun modèle disponible.'}"
         )
 
     category = _normalize_category(
@@ -562,14 +562,13 @@ def _call_groq_single_key(
         body_text=body_text,
         attachments_summary=attachments_summary,
     )
-    summary = str(payload.get("summary") or "").strip() or "E-Mail analysiert."
-    suggested_reply = str(payload.get("suggested_reply") or "").strip()
+    summary = str(payload.get("summary") or "").strip() or "E-mail analysé."
 
     return {
         "verdict": verdict,
         "category": category,
         "summary": summary,
-        "suggested_reply": suggested_reply,
+        "suggested_reply": "",
     }
 
 
