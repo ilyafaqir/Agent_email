@@ -413,6 +413,9 @@ def _is_auto_reply_or_ack(
         r"accuse de reception",
         r"bien recu",
         r"pruefung der unterlagen",
+        r"durchsicht aller eingehenden bewerbungen",
+        r"noch einige zeit in anspruch nehmen",
+        r"ueber das weitere vorgehen informieren",
         r"zu gegebener zeit",
         r"meldung machen",
     )
@@ -427,15 +430,20 @@ def _is_rejection_message(
     haystack = _normalize_search_text(f"{subject}\n{body_text}\n{attachments_summary}")
     patterns = (
         r"\babsage\b",
+        r"muessen ihnen deshalb absagen",
         r"nicht in die engere auswahl",
         r"nicht in engere auswahl",
         r"nicht beruecksichtigen",
         r"nicht besetzen",
+        r"keinen ausbildungsplatz anbieten",
         r"leider muessen wir",
         r"leider koennen wir",
         r"leider nicht",
         r"plaetze (sind )?(bereits )?(voll|belegt|besetzt|vergeben)",
         r"ausbildungsplaetze (sind )?(bereits )?(voll|belegt|besetzt)",
+        r"alle ausbildungsplaetze .* vergeben",
+        r"uns fuer andere .* entschieden haben",
+        r"andere interessenten",
         r"bereits (abgeschlossen|beendet|besetzt|vergeben)",
         r"keine (freie )?stelle",
         r"\brefus\b",
@@ -551,7 +559,6 @@ def _normalize_verdict(
     if _detect_interview_intent(subject, body_text, attachments_summary):
         return "positif"
 
-    # Par sécurité : ne jamais forcer "positif" si le texte n'est pas identifié comme un entretien
     if category == "entretien" and isinstance(raw_verdict, str):
         val = raw_verdict.strip().lower()
         if val in ("positif", "positive", "oui", "yes", "ja"):
