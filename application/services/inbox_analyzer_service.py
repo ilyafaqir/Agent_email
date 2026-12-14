@@ -399,39 +399,23 @@ def classify_verdict_simple(
     """Retourne uniquement 'positif', 'negatif' ou 'neutre'."""
     txt = _clean_text(f"{subject}\n{body_text}\n{attachments_summary}")
 
-    negatif_patterns = (
-        r"\babsage\b",
-        r"muss(en)? ihnen .* absag",
-        r"nicht in die engere auswahl",
-        r"nicht beruecksichtigen",
-        r"keinen (ausbildungs)?platz .* anbieten",
-        r"aus internen gruenden",
-        r"zu meinem bedauern",
-        r"begrenzte anzahl .* schueler",
-        r"bereits ausgelastet",
-        r"plaetze .* (voll|belegt|besetzt|vergeben)",
-        r"alle ausbildungsplaetze .* vergeben",
-        r"uns fuer andere .* entschieden",
-        r"andere interessenten",
-        r"bereits (abgeschlossen|beendet)",
-        r"\brefus\b",
-        r"nous ne pouvons malheureusement pas",
+    has_interview = bool(
+        re.search(
+            r"(vorstellungsgespraech|bewerbungsgespraech|einladung (zum|zu einem|zur|zu ihrem)|\bentretien\b|\binterview\b)",
+            txt,
+        )
     )
-    if any(re.search(p, txt) for p in negatif_patterns):
+    has_clear_refusal = bool(
+        re.search(
+            r"(\babsage\b|absagen|keinen (ausbildungs)?platz .* anbieten|aus internen gruenden|bereits (vergeben|ausgelastet|besetzt)|\brefus\b)",
+            txt,
+        )
+    )
+
+    if has_clear_refusal:
         return "negatif"
-
-    positif_patterns = (
-        r"vorstellungsgespraech",
-        r"bewerbungsgespraech",
-        r"einladung (zum|zu einem|zur|zu ihrem)",
-        r"teams-besprechung",
-        r"teams\.microsoft\.com/meet",
-        r"\bentretien\b",
-        r"\binterview\b",
-    )
-    if any(re.search(p, txt) for p in positif_patterns):
+    if has_interview:
         return "positif"
-
     return "neutre"
 
 
