@@ -22,6 +22,13 @@ try:
 except ImportError:
     PdfReader = None
 
+DEFAULT_GROQ_MODEL = "qwen/qwen3.8-27b"
+FALLBACK_GROQ_MODELS = (
+    "qwen/qwen3.8-27b",
+    "openai/gpt-oss-120b",
+    "openai/gpt-oss-20b",
+)
+
 VALID_CATEGORIES = (
     "entretien",
     "info_demandee",
@@ -378,13 +385,17 @@ def fetch_inbox_messages_for_period(
     return messages
 
 
-def _detect_interview_intent(subject: str, body_text: str) -> bool:
-    haystack = f"{subject}\n{body_text}".lower()
+def _detect_interview_intent(
+    subject: str,
+    body_text: str,
+    attachments_summary: str = "",
+) -> bool:
+    haystack = f"{subject}\n{body_text}\n{attachments_summary}".lower()
     patterns = (
         r"\bvorstellungsgespräch\b",
         r"\bbewerbungsgespräch\b",
-        r"\beinladung\s+(zum|zu\s+einem)\s+(vorstellungsgespräch|bewerbungsgespräch|gespräch|interview)\b",
-        r"\btermin\s+(für|zum)\s+(vorstellungsgespräch|bewerbungsgespräch|gespräch)\b",
+        r"\beinladung\b",
+        r"\btermin\b",
         r"\bentretien\b",
         r"\binterview\b",
         r"\bconvocation\b",
@@ -392,7 +403,12 @@ def _detect_interview_intent(subject: str, body_text: str) -> bool:
     return any(re.search(pat, haystack, flags=re.IGNORECASE) for pat in patterns)
 
 
-def _normalize_category(raw_category: Any, subject: str = "", body_text: str = "") -> str:
+def _normalize_category(
+    raw_category: Any,
+    subject: str = "",
+    body_text: str = "",
+    attachments_summary: str = "",
+) -> str:
     if isinstance(raw_category, str):
         normalized = raw_category.strip().lower()
         aliases = {
@@ -412,16 +428,28 @@ def _normalize_category(raw_category: Any, subject: str = "", body_text: str = "
         }
         normalized = aliases.get(normalized, normalized)
         if normalized in VALID_CATEGORIES:
+            if normalized == "autre" and _detect_interview_intent(
+                subject, body_text, attachments_summary
+            ):
+                return "entretien"
             return normalized
 
-    if _detect_interview_intent(subject, body_text):
+    if _detect_interview_intent(subject, body_text, attachments_summary):
         return "entretien"
 
     return "autre"
 
 
-def _normalize_verdict(raw_verdict: Any, category: str, subject: str = "", body_text: str = "") -> str:
-    if category == "entretien" or _detect_interview_intent(subject, body_text):
+def _normalize_verdict(
+    raw_verdict: Any,
+    category: str,
+    subject: str = "",
+    body_text: str = "",
+    attachments_summary: str = "",
+) -> str:
+    if category == "entretien" or _detect_interview_intent(
+        subject, body_text, attachments_summary
+    ):
         return "positif"
 
     if isinstance(raw_verdict, str):
@@ -435,6 +463,20 @@ def _normalize_verdict(raw_verdict: Any, category: str, subject: str = "", body_
         return "positif"
 
     return "negatif"
+
+
+def _build_candidate_models(preferred_model: str) -> list[str]:
+    candidates: list[str] = []
+    for m in (preferred_model, *FALLBACK_GROQ_MODELS):
+        cleaned = (m or "").strip()
+        if cleaned and cleaned not in candidates:
+            candidates.append(cleaned)
+    return candidates
+
+
+def _is_model_not_found_error(exc: Exception) -> bool:
+    msg = str(exc).lower()
+    return "404" in msg or "model_not_found" in msg or "does not exist" in msg
 
 
 def _call_groq_single_key(
@@ -470,32 +512,55 @@ def _call_groq_single_key(
         f"Inhalt:\n{body_text[:2600] if body_text else '(Kein Inhalt)'}"
     )
 
-    try:
-        client = Groq(api_key=api_key)
-        response = client.chat.completions.create(
-            model=model,
-            temperature=0.1,
-            max_tokens=600,
-            response_format={"type": "json_object"},
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ],
-        )
-        content = (response.choices[0].message.content or "").strip()
-        payload = json.loads(content)
-        if not isinstance(payload, dict):
-            raise GroqAnalysisError("Die JSON-Antwort von Groq ist kein Objekt.")
-    except GroqAnalysisError:
-        raise
-    except json.JSONDecodeError as exc:
-        raise GroqAnalysisError(f"Ungültige JSON-Antwort von Groq: {exc}") from exc
-    except Exception as exc:
-        raise GroqAnalysisError(f"Fehler beim Aufruf der Groq-API: {exc}") from exc
+    client = Groq(api_key=api_key)
+    last_exc: Exception | None = None
+    payload: dict[str, Any] | None = None
 
-    category = _normalize_category(payload.get("category"), subject=subject, body_text=body_text)
+    for candidate_model in _build_candidate_models(model):
+        try:
+            response = client.chat.completions.create(
+                model=candidate_model,
+                temperature=0.1,
+                max_tokens=600,
+                response_format={"type": "json_object"},
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+            )
+            content = (response.choices[0].message.content or "").strip()
+            parsed = json.loads(content)
+            if not isinstance(parsed, dict):
+                raise GroqAnalysisError("Die JSON-Antwort von Groq ist kein Objekt.")
+            payload = parsed
+            break
+        except json.JSONDecodeError as exc:
+            raise GroqAnalysisError(f"Ungültige JSON-Antwort von Groq: {exc}") from exc
+        except GroqAnalysisError:
+            raise
+        except Exception as exc:
+            last_exc = exc
+            if _is_model_not_found_error(exc):
+                continue
+            raise GroqAnalysisError(f"Fehler beim Aufruf der Groq-API: {exc}") from exc
+
+    if payload is None:
+        raise GroqAnalysisError(
+            f"Fehler beim Aufruf der Groq-API: {last_exc or 'Kein Modell verfügbar.'}"
+        )
+
+    category = _normalize_category(
+        payload.get("category"),
+        subject=subject,
+        body_text=body_text,
+        attachments_summary=attachments_summary,
+    )
     verdict = _normalize_verdict(
-        payload.get("verdict"), category=category, subject=subject, body_text=body_text
+        payload.get("verdict"),
+        category=category,
+        subject=subject,
+        body_text=body_text,
+        attachments_summary=attachments_summary,
     )
     summary = str(payload.get("summary") or "").strip() or "E-Mail analysiert."
     suggested_reply = str(payload.get("suggested_reply") or "").strip()
@@ -525,7 +590,7 @@ def analyze_email_round_robin(
         raise GroqAnalysisError("Kein Groq-API-Schlüssel verfügbar (bitte eine .txt-Datei importieren).")
 
     resolved_model = (
-        model or os.environ.get("GROQ_MODEL") or "llama-3.3-70b-versatile"
+        model or os.environ.get("GROQ_MODEL") or DEFAULT_GROQ_MODEL
     ).strip()
 
     pool_len = len(keys_pool)
