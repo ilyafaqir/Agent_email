@@ -93,7 +93,7 @@
         <div class="bg-success-subtle border border-success-subtle rounded-3 p-3 h-100">
           <div class="text-success small fw-semibold text-uppercase">E-mails POSITIFS conservés</div>
           <div class="fw-bold fs-3 text-success mt-1" id="statPositiveCount">{{ total_positive_count }}</div>
-          <div class="text-success-emphasis small mt-1">Leads & réponses exploitables</div>
+          <div class="text-success-emphasis small mt-1">Leads &amp; réponses exploitables</div>
         </div>
       </div>
       <div class="col-md-4">
@@ -132,6 +132,36 @@
   </div>
 </div>
 
+<!-- Journal en direct des messages traités -->
+<div class="card mb-4" id="liveProcessedCard">
+  <div class="card-header bg-white fw-semibold d-flex justify-content-between align-items-center">
+    <span><i class="bi bi-list-check me-2 text-primary"></i>Messages traités (historique récent &amp; direct)</span>
+    <span class="badge bg-secondary" id="liveProcessedBadge">25 derniers</span>
+  </div>
+  <div class="card-body p-0">
+    <div class="table-responsive" style="max-height: 260px; overflow-y: auto;">
+      <table class="table table-sm table-hover mb-0">
+        <thead class="table-light sticky-top">
+          <tr>
+            <th style="width: 12%;">Heure</th>
+            <th style="width: 26%;">Expéditeur</th>
+            <th style="width: 34%;">Objet</th>
+            <th style="width: 14%;">Verdict</th>
+            <th style="width: 14%;">Catégorie</th>
+          </tr>
+        </thead>
+        <tbody id="liveProcessedTbody">
+          <tr>
+            <td colspan="5" class="text-center text-muted py-3 small">
+              Chargement des messages traités…
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
 <!-- Choix de la période, synchronisation INBOX et filtrage des résultats POSITIFS -->
 <div class="card mb-4">
   <div class="card-body">
@@ -153,6 +183,7 @@
           method="post"
           action="{{ url_for('inbox.sync_and_analyze') }}"
           data-stats-url="{{ url_for('inbox.inbox_stats_json') }}"
+          data-feed-url="{{ url_for('inbox.inbox_processed_feed_json') }}"
           class="row g-2 align-items-end"
         >
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
@@ -263,10 +294,10 @@
         <table class="table table-hover align-top mb-0">
           <thead>
             <tr>
-              <th style="width: 22%;">Expéditeur & Objet</th>
+              <th style="width: 22%;">Expéditeur &amp; Objet</th>
               <th style="width: 14%;">Client / Date</th>
-              <th style="width: 14%;">Statut & Catégorie</th>
-              <th style="width: 40%;">Résumé, Pièces jointes & Réponse suggérée</th>
+              <th style="width: 14%;">Statut &amp; Catégorie</th>
+              <th style="width: 40%;">Résumé, Pièces jointes &amp; Réponse suggérée</th>
               <th style="width: 10%;" class="text-end">Action</th>
             </tr>
           </thead>
@@ -373,6 +404,7 @@ document.addEventListener("DOMContentLoaded", function () {
   const syncBtn = document.getElementById("syncSubmitBtn");
   const liveStatusBadge = document.getElementById("liveSyncStatus");
   const statsLastUpdated = document.getElementById("statsLastUpdated");
+  const feedUrl = syncForm ? syncForm.dataset.feedUrl : "";
 
   const periodLabelsMap = {
     today: "Depuis aujourd'hui",
@@ -380,6 +412,14 @@ document.addEventListener("DOMContentLoaded", function () {
     since_date: "Depuis une date précise",
     all: "Tous les e-mails"
   };
+
+  function escapeHtml(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
 
   function updatePeriodUI() {
     if (!periodSelect) return;
@@ -428,6 +468,45 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   }
 
+  async function refreshProcessedFeed() {
+    if (!feedUrl) return;
+    const params = new URLSearchParams();
+    if (clientSelect && clientSelect.value) {
+      params.set("client_id", clientSelect.value);
+    }
+    try {
+      const resp = await fetch(feedUrl + "?" + params.toString(), {
+        headers: { "X-Requested-With": "XMLHttpRequest" }
+      });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      const tbody = document.getElementById("liveProcessedTbody");
+      if (!tbody || !Array.isArray(data.items)) return;
+
+      if (data.items.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-3 small">Aucun message traité pour ce client.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = data.items.map((row) => {
+        const isPos = row.verdict === "positif";
+        const badgeClass = isPos ? "bg-success" : "bg-secondary";
+        const label = isPos ? "POSITIF" : "NÉGATIF";
+        return `
+          <tr>
+            <td class="small text-muted">${escapeHtml(row.analyzed_at)}</td>
+            <td class="small text-break">${escapeHtml(row.sender_email)}</td>
+            <td class="small">${escapeHtml(row.subject)}</td>
+            <td><span class="badge ${badgeClass}">${label}</span></td>
+            <td class="small">${escapeHtml(row.category)}</td>
+          </tr>
+        `;
+      }).join("");
+    } catch (err) {
+      // Ignorer les erreurs réseau ponctuelles
+    }
+  }
+
   async function refreshStatsFromServer() {
     if (!syncForm) return;
     const statsUrl = syncForm.dataset.statsUrl;
@@ -453,6 +532,7 @@ document.addEventListener("DOMContentLoaded", function () {
     } catch (err) {
       // Ignorer les erreurs réseau ponctuelles pendant le polling
     }
+    await refreshProcessedFeed();
   }
 
   if (periodSelect) periodSelect.addEventListener("change", updatePeriodUI);
@@ -462,6 +542,8 @@ document.addEventListener("DOMContentLoaded", function () {
   if (clientSelect) {
     clientSelect.addEventListener("change", refreshStatsFromServer);
   }
+
+  refreshProcessedFeed();
 
   if (syncForm) {
     syncForm.addEventListener("submit", async function (e) {

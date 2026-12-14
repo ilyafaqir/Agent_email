@@ -201,6 +201,36 @@ def inbox_stats_json():
     )
 
 
+@inbox_bp.route("/inbox/processed-feed")
+@login_required
+def inbox_processed_feed_json():
+    selected_client_id = request.args.get("client_id", type=int)
+    query = InboundEmail.query
+    if selected_client_id:
+        query = query.filter(InboundEmail.client_id == selected_client_id)
+
+    recent_rows = (
+        query.order_by(InboundEmail.id.desc())
+        .limit(25)
+        .all()
+    )
+
+    items = [
+        {
+            "id": r.id,
+            "uid": r.uid,
+            "sender_email": r.sender_email or "",
+            "subject": r.subject or "(Sans objet)",
+            "verdict": r.verdict or "negatif",
+            "category": CATEGORY_LABELS.get(r.category or "", r.category or "autre"),
+            "summary": r.summary or "",
+            "analyzed_at": r.analyzed_at.strftime("%H:%M:%S") if r.analyzed_at else "",
+        }
+        for r in recent_rows
+    ]
+    return jsonify({"items": items})
+
+
 @inbox_bp.route("/inbox/keys/upload", methods=["POST"])
 @login_required
 def upload_groq_keys_txt():
