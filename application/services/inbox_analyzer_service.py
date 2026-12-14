@@ -54,6 +54,30 @@ PERIOD_LABELS: dict[str, str] = {
     "all": "Alle E-Mails",
 }
 
+CLASSIFICATION_SYSTEM_PROMPT = """Tu es un expert en analyse d'emails de recrutement et d'Ausbildung / emploi en Allemagne.
+
+Analyse l'email reçu et classe-le strictement selon ces règles :
+
+1. VERDICT ("positif", "negatif", "neutre") :
+- "positif" UNIQUEMENT pour une invitation ou convocation concrète à un entretien / échange de recrutement (Vorstellungsgespräch, Bewerbungsgespräch, entretien, interview, lien/invitation Teams/visio pour entretien, proposition de créneau d'entretien).
+- "negatif" pour un refus explicite (Absage, candidature non retenue, plus de places disponibles, refus de dossier).
+- "neutre" pour tout le reste : accusé de réception simple, demande de passer par un portail en ligne (ex. d.vinci, Bewerbungsportal), réponse automatique / out of office, demande d'information ou email hors sujet.
+
+2. CATEGORY ("entretien", "refus", "accuse_reception", "info_demandee", "autre") :
+- Si verdict == "positif" -> "entretien"
+- Si verdict == "negatif" -> "refus"
+- Si verdict == "neutre" -> "accuse_reception", "info_demandee" ou "autre" selon le cas.
+
+3. SUMMARY :
+- Résumé concis en français (1 à 2 phrases maximum).
+
+Réponds EXCLUSIVEMENT en JSON strict avec ce format :
+{
+  "verdict": "positif",
+  "category": "entretien",
+  "summary": "Résumé court en français"
+}"""
+
 
 class InboxSyncError(Exception):
     """Fehler bei der IMAP-Verbindung oder beim Lesen des Posteingangs."""
@@ -385,10 +409,24 @@ def fetch_inbox_messages_for_period(
     return messages
 
 
-def _clean_text(text: str) -> str:
-    t = (text or "").lower()
-    t = t.replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss")
-    return re.sub(r"\s+", " ", t).strip()
+def _normalize_verdict(raw_verdict: Any) -> str:
+    val = str(raw_verdict or "").strip().lower()
+    if val in ("positif", "positive"):
+        return "positif"
+    if val in ("negatif", "negative"):
+        return "negatif"
+    return "neutre"
+
+
+def _normalize_category(raw_category: Any, verdict: str) -> str:
+    cat = str(raw_category or "").strip().lower()
+    if verdict == "positif":
+        return "entretien"
+    if verdict == "negatif":
+        return "refus"
+    if cat in VALID_CATEGORIES and cat not in ("entretien", "refus"):
+        return cat
+    return "autre"
 
 
 def classify_verdict_simple(
@@ -396,66 +434,14 @@ def classify_verdict_simple(
     body_text: str,
     attachments_summary: str = "",
 ) -> str:
-    """Retourne uniquement 'positif', 'negatif' ou 'neutre'."""
-    txt = _clean_text(f"{subject}\n{body_text}\n{attachments_summary}")
-
-    negatif_patterns = (
-        r"\babsage\b",
-        r"absag",
-        r"nicht in die engere auswahl",
-        r"nicht beruecksichtigen",
-        r"keinen .*(platz|ausbildungsplatz).*(anbieten|zur verfuegung)",
-        r"aus internen gruenden",
-        r"zu meinem bedauern",
-        r"begrenzte anzahl .* schueler",
-        r"bereits (ausgelastet|abgeschlossen|beendet|vergeben|besetzt)",
-        r"plaetze .* (voll|belegt|besetzt|vergeben)",
-        r"alle ausbildungsplaetze .* vergeben",
-        r"uns fuer andere .* entschieden",
-        r"andere interessenten",
-        r"leider muessen wir",
-        r"leider koennen wir",
-        r"\brefus\b",
-        r"nous ne pouvons malheureusement pas",
-    )
-    if any(re.search(p, txt) for p in negatif_patterns):
+    """Fallback léger si un appel direct sans LLM est utilisé."""
+    txt = f"{subject}\n{body_text}\n{attachments_summary}".lower()
+    if any(k in txt for k in ("vorstellungsgespräch", "vorstellungsgespraech", "bewerbungsgespräch", "einladung zu einem vorstellungsgespräch", "einladung zum vorstellungsgespräch", "entretien", "interview")):
+        if not any(k in txt for k in ("absage", "leider können wir", "leider müssen wir", "nicht berücksichtigt")):
+            return "positif"
+    if any(k in txt for k in ("absage", "leider müssen wir", "leider können wir", "nicht in die engere auswahl", "nicht berücksichtigen", "keinen platz", "ausgelastet")):
         return "negatif"
-
-    neutre_patterns = (
-        r"\bd\.vinci\b",
-        r"bewerbungsportal",
-        r"online[- ]?portal",
-        r"karriereportal",
-        r"eingangsbestaetigung",
-        r"empfangsbestaetigung",
-        r"automatische antwort",
-        r"out of office",
-        r"abwesenheitsnotiz",
-    )
-    if any(re.search(p, txt) for p in neutre_patterns):
-        return "neutre"
-
-    positif_patterns = (
-        r"vorstellungsgespraech",
-        r"bewerbungsgespraech",
-        r"einladung (zum|zu einem|zur|zu ihrem)",
-        r"teams-besprechung",
-        r"teams\.microsoft\.com/meet",
-        r"\bentretien\b",
-        r"\binterview\b",
-    )
-    if any(re.search(p, txt) for p in positif_patterns):
-        return "positif"
-
     return "neutre"
-
-
-def _verdict_to_category(verdict: str) -> str:
-    if verdict == "positif":
-        return "entretien"
-    if verdict == "negatif":
-        return "refus"
-    return "autre"
 
 
 def _build_candidate_models(preferred_model: str) -> list[str]:
@@ -480,61 +466,52 @@ def _call_groq_single_key(
     body_text: str,
     attachments_summary: str = "",
 ) -> dict[str, str]:
-    verdict = classify_verdict_simple(subject, body_text, attachments_summary)
-    category = _verdict_to_category(verdict)
-
-    system_prompt = (
-        "Tu es un assistant de résumé d'e-mails de candidature. "
-        "Réponds EXCLUSIVEMENT avec un objet JSON contenant uniquement la clé \"summary\" "
-        "(1 à 2 phrases concises en français)."
-    )
     attachment_block = (
         f"\nPièces jointes : {attachments_summary[:800]}" if attachments_summary else ""
     )
     user_prompt = (
         f"Expéditeur : {sender_email}\n"
         f"Objet : {subject}{attachment_block}\n"
-        f"Contenu :\n{body_text[:2600] if body_text else '(Aucun contenu)'}"
+        f"Contenu :\n{body_text[:3500] if body_text else '(Aucun contenu)'}"
     )
 
-    summary = "E-mail analysé."
     client = Groq(api_key=api_key)
     last_exc: Exception | None = None
-    succeeded = False
 
     for candidate_model in _build_candidate_models(model):
         try:
             response = client.chat.completions.create(
                 model=candidate_model,
                 temperature=0.1,
-                max_tokens=200,
+                max_tokens=300,
                 response_format={"type": "json_object"},
                 messages=[
-                    {"role": "system", "content": system_prompt},
+                    {"role": "system", "content": CLASSIFICATION_SYSTEM_PROMPT},
                     {"role": "user", "content": user_prompt},
                 ],
             )
             content = (response.choices[0].message.content or "").strip()
             parsed = json.loads(content)
-            if isinstance(parsed, dict) and parsed.get("summary"):
-                summary = str(parsed["summary"]).strip()
-            succeeded = True
-            break
+            if not isinstance(parsed, dict):
+                raise ValueError("Réponse JSON invalide")
+
+            verdict = _normalize_verdict(parsed.get("verdict"))
+            category = _normalize_category(parsed.get("category"), verdict)
+            summary = str(parsed.get("summary") or "E-mail analysé.").strip()
+
+            return {
+                "verdict": verdict,
+                "category": category,
+                "summary": summary,
+                "suggested_reply": "",
+            }
         except Exception as exc:
             last_exc = exc
             if _is_model_not_found_error(exc):
                 continue
             raise GroqAnalysisError(f"Erreur lors de l'appel à l'API Groq : {exc}") from exc
 
-    if not succeeded and last_exc is not None:
-        raise GroqAnalysisError(f"Erreur lors de l'appel à l'API Groq : {last_exc}")
-
-    return {
-        "verdict": verdict,
-        "category": category,
-        "summary": summary,
-        "suggested_reply": "",
-    }
+    raise GroqAnalysisError(f"Erreur lors de l'appel à l'API Groq : {last_exc}")
 
 
 def analyze_email_round_robin(
