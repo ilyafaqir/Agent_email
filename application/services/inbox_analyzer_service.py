@@ -59,14 +59,18 @@ CLASSIFICATION_SYSTEM_PROMPT = """Tu es un expert en analyse d'emails de recrute
 Analyse l'email reçu et classe-le strictement selon ces règles :
 
 1. VERDICT ("positif", "negatif", "neutre") :
-- "positif" UNIQUEMENT pour une invitation ou convocation concrète à un entretien / échange de recrutement (Vorstellungsgespräch, Bewerbungsgespräch, entretien, interview, lien/invitation Teams/visio pour entretien, proposition de créneau d'entretien).
+- "positif" pour toute réponse favorable ou nécessitant un suivi actif du candidat :
+  * invitation ou convocation à un entretien / échange (Vorstellungsgespräch, Bewerbungsgespräch, entretien, interview, Teams/visio, proposition de créneau) ;
+  * demande de documents manquants, pièces complémentaires ou informations supplémentaires pour traiter le dossier (fehlende Dokumente, Unterlagen nachreichen, Unterlagen überprüfen, Rückfragen).
 - "negatif" pour un refus explicite (Absage, candidature non retenue, plus de places disponibles, refus de dossier).
-- "neutre" pour tout le reste : accusé de réception simple, demande de passer par un portail en ligne (ex. d.vinci, Bewerbungsportal), réponse automatique / out of office, demande d'information ou email hors sujet.
+- "neutre" pour tout le reste : simple accusé de réception automatique sans demande de documents manquants, redirection générique vers un portail en ligne (ex. d.vinci, Bewerbungsportal), réponse automatique / out of office, ou email hors sujet.
 
-2. CATEGORY ("entretien", "refus", "accuse_reception", "info_demandee", "autre") :
-- Si verdict == "positif" -> "entretien"
-- Si verdict == "negatif" -> "refus"
-- Si verdict == "neutre" -> "accuse_reception", "info_demandee" ou "autre" selon le cas.
+2. CATEGORY ("entretien", "info_demandee", "refus", "accuse_reception", "autre") :
+- Si invitation à un entretien -> "entretien" (verdict = "positif")
+- Si demande de documents manquants ou d'informations -> "info_demandee" (verdict = "positif")
+- Si refus explicite -> "refus" (verdict = "negatif")
+- Si simple accusé de réception ou portail en ligne -> "accuse_reception" (verdict = "neutre")
+- Sinon -> "autre" (verdict = "neutre")
 
 3. SUMMARY :
 - Résumé concis en français (1 à 2 phrases maximum).
@@ -74,7 +78,7 @@ Analyse l'email reçu et classe-le strictement selon ces règles :
 Réponds EXCLUSIVEMENT en JSON strict avec ce format :
 {
   "verdict": "positif",
-  "category": "entretien",
+  "category": "info_demandee",
   "summary": "Résumé court en français"
 }"""
 
@@ -421,6 +425,8 @@ def _normalize_verdict(raw_verdict: Any) -> str:
 def _normalize_category(raw_category: Any, verdict: str) -> str:
     cat = str(raw_category or "").strip().lower()
     if verdict == "positif":
+        if cat == "info_demandee":
+            return "info_demandee"
         return "entretien"
     if verdict == "negatif":
         return "refus"
@@ -436,11 +442,10 @@ def classify_verdict_simple(
 ) -> str:
     """Fallback léger si un appel direct sans LLM est utilisé."""
     txt = f"{subject}\n{body_text}\n{attachments_summary}".lower()
-    if any(k in txt for k in ("vorstellungsgespräch", "vorstellungsgespraech", "bewerbungsgespräch", "einladung zu einem vorstellungsgespräch", "einladung zum vorstellungsgespräch", "entretien", "interview")):
-        if not any(k in txt for k in ("absage", "leider können wir", "leider müssen wir", "nicht berücksichtigt")):
-            return "positif"
     if any(k in txt for k in ("absage", "leider müssen wir", "leider können wir", "nicht in die engere auswahl", "nicht berücksichtigen", "keinen platz", "ausgelastet")):
         return "negatif"
+    if any(k in txt for k in ("vorstellungsgespräch", "vorstellungsgespraech", "bewerbungsgespräch", "einladung zu einem vorstellungsgespräch", "einladung zum vorstellungsgespräch", "fehlende dokumente", "fehlenden dokumente", "unterlagen nachreichen", "entretien", "interview")):
+        return "positif"
     return "neutre"
 
 
