@@ -38,20 +38,20 @@ VALID_CATEGORIES = (
 )
 
 CATEGORY_LABELS: dict[str, str] = {
-    "entretien": "Vorstellungsgespräch / Positiv",
-    "info_demandee": "Rückfrage / Infos",
-    "accuse_reception": "Eingangsbestätigung",
-    "refus": "Absage",
-    "autre": "Sonstiges",
+    "entretien": "Entretien / Positif",
+    "info_demandee": "Demande d'infos / Relance",
+    "accuse_reception": "Accusé de réception",
+    "refus": "Refus",
+    "autre": "Autre",
 }
 
 VALID_PERIODS = ("today", "yesterday", "since_date", "all")
 
 PERIOD_LABELS: dict[str, str] = {
-    "today": "Seit heute",
-    "yesterday": "Seit gestern",
-    "since_date": "Ab einem bestimmten Datum",
-    "all": "Alle E-Mails",
+    "today": "Aujourd'hui",
+    "yesterday": "Depuis hier",
+    "since_date": "À partir d'une date",
+    "all": "Tous les e-mails",
 }
 
 CLASSIFICATION_SYSTEM_PROMPT = """Tu es un expert en analyse d'emails de recrutement et d'Ausbildung / emploi en Allemagne.
@@ -84,15 +84,15 @@ Réponds EXCLUSIVEMENT en JSON strict avec ce format :
 
 
 class InboxSyncError(Exception):
-    """Fehler bei der IMAP-Verbindung oder beim Lesen des Posteingangs."""
+    """Erreur lors de la connexion IMAP ou de la lecture de la boîte de réception."""
 
 
 class GroqAnalysisError(Exception):
-    """Fehler bei der Nachrichtenanalyse über die Groq-API."""
+    """Erreur lors de l'analyse du message via l'API Groq."""
 
 
 def parse_api_keys_txt(raw_content: bytes | str) -> list[str]:
-    """Extrahiert API-Schlüssel (einen pro Zeile) aus einer .txt-Datei."""
+    """Extrait les clés API (une par ligne) depuis un fichier .txt."""
     if isinstance(raw_content, bytes):
         text = raw_content.decode("utf-8-sig", errors="replace")
     else:
@@ -111,17 +111,17 @@ def parse_api_keys_txt(raw_content: bytes | str) -> list[str]:
 
 
 def replace_groq_keys_from_txt(raw_content: bytes | str) -> int:
-    """Ersetzt den Groq-Schlüsselpool in der Datenbank durch die Einträge aus der .txt-Datei."""
+    """Remplace le pool de clés Groq en base par les entrées du fichier .txt."""
     keys = parse_api_keys_txt(raw_content)
     if not keys:
-        raise ValueError("Kein gültiger API-Schlüssel in der .txt-Datei gefunden.")
+        raise ValueError("Aucune clé API valide trouvée dans le fichier .txt.")
 
     GroqApiKey.query.delete()
     for idx, key_val in enumerate(keys):
         masked_tail = key_val[-4:] if len(key_val) >= 4 else key_val
         entry = GroqApiKey(
             encrypted_key=encrypt_password(key_val),
-            label=f"Schlüssel #{idx + 1} (•••{masked_tail})",
+            label=f"Clé #{idx + 1} (•••{masked_tail})",
             position=idx,
             is_active=True,
         )
@@ -139,7 +139,7 @@ def replace_groq_keys_from_txt(raw_content: bytes | str) -> int:
 
 
 def clear_groq_keys() -> None:
-    """Löscht alle importierten Groq-Schlüssel und setzt den Round-Robin-Index zurück."""
+    """Supprime toutes les clés Groq importées et réinitialise l'index Round-Robin."""
     GroqApiKey.query.delete()
     state = GroqRotationState.query.first()
     if state is not None:
@@ -148,7 +148,7 @@ def clear_groq_keys() -> None:
 
 
 def get_active_groq_keys_pool() -> list[str]:
-    """Gibt die geordnete Liste verfügbarer API-Schlüssel zurück (importierte .txt oder Env-Fallback)."""
+    """Retourne la liste ordonnée des clés API disponibles (.txt importé ou fallback env)."""
     stored_rows = (
         GroqApiKey.query.filter_by(is_active=True)
         .order_by(GroqApiKey.position.asc(), GroqApiKey.id.asc())
@@ -171,7 +171,7 @@ def get_active_groq_keys_pool() -> list[str]:
 
 
 def get_rotation_status() -> dict[str, Any]:
-    """Gibt den aktuellen Status des Schlüsselpools und des Round-Robin-Index zurück."""
+    """Retourne l'état actuel du pool de clés et de l'index Round-Robin."""
     rows = (
         GroqApiKey.query.filter_by(is_active=True)
         .order_by(GroqApiKey.position.asc(), GroqApiKey.id.asc())
@@ -258,13 +258,13 @@ def _extract_body_and_attachments(msg: email.message.Message) -> tuple[str, str]
             is_attachment = "attachment" in disposition or bool(filename)
             if is_attachment:
                 size_kb = round(len(payload) / 1024, 1) if isinstance(payload, bytes) else 0.0
-                note = f"{filename or 'anhang'} ({content_type}, {size_kb} KB)"
+                note = f"{filename or 'piece_jointe'} ({content_type}, {size_kb} KB)"
                 if (content_type == "application/pdf" or filename.lower().endswith(".pdf")) and isinstance(
                     payload, bytes
                 ):
                     extracted = _extract_pdf_text(payload)
                     if extracted:
-                        note += f" — Auszug: {extracted}"
+                        note += f" — Extrait : {extracted}"
                 attachment_notes.append(note)
                 continue
 
@@ -335,8 +335,8 @@ def fetch_inbox_messages_for_period(
     timeout: int = 25,
 ) -> list[dict[str, Any]]:
     """
-    Ruft E-Mails ausschließlich aus INBOX (niemals Spam) für den gewählten Zeitraum ab,
-    ohne Originalnachrichten zu verändern oder zu löschen.
+    Récupère les e-mails exclusivement depuis INBOX (jamais Spam) pour la période choisie,
+    sans modifier ni supprimer les messages originaux.
     """
     safe_limit = max(1, min(max_messages, 500))
     messages: list[dict[str, Any]] = []
@@ -348,7 +348,7 @@ def fetch_inbox_messages_for_period(
 
         status, _ = client.select("INBOX", readonly=True)
         if status != "OK":
-            raise InboxSyncError("Der Ordner INBOX konnte nicht geöffnet werden.")
+            raise InboxSyncError("Impossible d'ouvrir le dossier INBOX.")
 
         criteria = _build_imap_search_criteria(period, cutoff_utc)
         status, search_data = client.search(None, *criteria)
@@ -390,8 +390,8 @@ def fetch_inbox_messages_for_period(
             messages.append(
                 {
                     "uid": uid,
-                    "sender_email": sender or "Unbekannter Absender",
-                    "subject": subject or "(Kein Betreff)",
+                    "sender_email": sender or "Expéditeur inconnu",
+                    "subject": subject or "(Sans objet)",
                     "received_at": received_at,
                     "body_text": body_text[:4000],
                     "attachments_summary": attachments_summary[:1000],
@@ -400,9 +400,9 @@ def fetch_inbox_messages_for_period(
     except InboxSyncError:
         raise
     except imaplib.IMAP4.error as exc:
-        raise InboxSyncError(f"IMAP-Authentifizierungs- oder Befehlsfehler: {exc}") from exc
+        raise InboxSyncError(f"Erreur d'authentification ou de commande IMAP : {exc}") from exc
     except OSError as exc:
-        raise InboxSyncError(f"Netzwerkfehler bei der IMAP-Verbindung: {exc}") from exc
+        raise InboxSyncError(f"Erreur réseau lors de la connexion IMAP : {exc}") from exc
     finally:
         if client is not None:
             try:
@@ -529,11 +529,11 @@ def analyze_email_round_robin(
     model: str | None = None,
 ) -> tuple[dict[str, str], int, str]:
     """
-    Analysiert EINE E-Mail mit dem nächsten Schlüssel gemäß Round-Robin-Reihenfolge.
-    Gibt zurück: (Ergebnis, neuer_persistenter_Index, Bezeichnung_des_verwendeten_Schlüssels).
+    Analyse UN e-mail avec la clé suivante selon l'ordre Round-Robin.
+    Retourne : (résultat, nouvel_index_persistant, libellé_clé_utilisée).
     """
     if not keys_pool:
-        raise GroqAnalysisError("Kein Groq-API-Schlüssel verfügbar (bitte eine .txt-Datei importieren).")
+        raise GroqAnalysisError("Aucune clé API Groq disponible (veuillez importer un fichier .txt).")
 
     resolved_model = (
         model or os.environ.get("GROQ_MODEL") or DEFAULT_GROQ_MODEL
@@ -546,7 +546,7 @@ def analyze_email_round_robin(
     for offset in range(pool_len):
         idx = (start_idx + offset) % pool_len
         key = keys_pool[idx]
-        key_label = f"Schlüssel #{idx + 1}"
+        key_label = f"Clé #{idx + 1}"
         try:
             result = _call_groq_single_key(
                 api_key=key,
@@ -563,4 +563,4 @@ def analyze_email_round_robin(
             continue
 
     next_idx = (start_idx + 1) % pool_len
-    raise GroqAnalysisError(str(last_error) if last_error else "Groq-Analyse fehlgeschlagen.")
+    raise GroqAnalysisError(str(last_error) if last_error else "Échec de l'analyse Groq.")
