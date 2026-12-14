@@ -390,6 +390,7 @@ def _clean_text(text: str) -> str:
     t = t.replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss")
     return re.sub(r"\s+", " ", t).strip()
 
+
 def classify_verdict_simple(
     subject: str,
     body_text: str,
