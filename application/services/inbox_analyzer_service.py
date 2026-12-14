@@ -412,6 +412,9 @@ def _is_auto_reply_or_ack(
         r"auto[- ]?reply",
         r"accuse de reception",
         r"bien recu",
+        r"pruefung der unterlagen",
+        r"zu gegebener zeit",
+        r"meldung machen",
     )
     return any(re.search(pat, haystack) for pat in patterns)
 
@@ -427,15 +430,36 @@ def _is_rejection_message(
         r"nicht in die engere auswahl",
         r"nicht in engere auswahl",
         r"nicht beruecksichtigen",
+        r"nicht besetzen",
         r"leider muessen wir",
         r"leider koennen wir",
         r"leider nicht",
         r"plaetze (sind )?(bereits )?(voll|belegt|besetzt|vergeben)",
         r"ausbildungsplaetze (sind )?(bereits )?(voll|belegt|besetzt)",
+        r"bereits (abgeschlossen|beendet|besetzt|vergeben)",
+        r"keine (freie )?stelle",
         r"\brefus\b",
         r"nous ne pouvons malheureusement pas",
     )
     return any(re.search(pat, haystack) for pat in patterns)
+
+
+def _is_portal_redirect_or_info_only(
+    subject: str,
+    body_text: str,
+    attachments_summary: str = "",
+) -> bool:
+    haystack = _normalize_search_text(f"{subject}\n{body_text}\n{attachments_summary}")
+    portal_patterns = (
+        r"bewerbungsportal",
+        r"online[- ]?portal",
+        r"karriereportal",
+        r"\bd\.vinci\b",
+        r"bitte (ausschliesslich )?(ueber|auf) (unser )?(online-)?portal",
+        r"bewerbung (nur )?(ueber|auf) (das )?portal",
+        r"system eingereicht werden",
+    )
+    return any(re.search(pat, haystack) for pat in portal_patterns)
 
 
 def _detect_interview_intent(
@@ -444,6 +468,10 @@ def _detect_interview_intent(
     attachments_summary: str = "",
 ) -> bool:
     if _is_rejection_message(subject, body_text, attachments_summary):
+        return False
+    if _is_auto_reply_or_ack(subject, body_text, attachments_summary):
+        return False
+    if _is_portal_redirect_or_info_only(subject, body_text, attachments_summary):
         return False
 
     haystack = _normalize_search_text(f"{subject}\n{body_text}\n{attachments_summary}")
@@ -471,11 +499,14 @@ def _normalize_category(
     if _is_rejection_message(subject, body_text, attachments_summary):
         return "refus"
 
-    if _detect_interview_intent(subject, body_text, attachments_summary):
-        return "entretien"
-
     if _is_auto_reply_or_ack(subject, body_text, attachments_summary):
         return "accuse_reception"
+
+    if _is_portal_redirect_or_info_only(subject, body_text, attachments_summary):
+        return "autre"
+
+    if _detect_interview_intent(subject, body_text, attachments_summary):
+        return "entretien"
 
     if isinstance(raw_category, str):
         normalized = raw_category.strip().lower()
@@ -511,22 +542,20 @@ def _normalize_verdict(
     if _is_rejection_message(subject, body_text, attachments_summary) or category == "refus":
         return "negatif"
 
-    if category == "entretien" or _detect_interview_intent(
-        subject, body_text, attachments_summary
-    ):
-        return "positif"
-
-    if category == "accuse_reception" or _is_auto_reply_or_ack(
-        subject, body_text, attachments_summary
-    ):
+    if _is_auto_reply_or_ack(subject, body_text, attachments_summary) or category == "accuse_reception":
         return "negatif"
 
-    if isinstance(raw_verdict, str):
+    if _is_portal_redirect_or_info_only(subject, body_text, attachments_summary):
+        return "negatif"
+
+    if _detect_interview_intent(subject, body_text, attachments_summary):
+        return "positif"
+
+    # Par sécurité : ne jamais forcer "positif" si le texte n'est pas identifié comme un entretien
+    if category == "entretien" and isinstance(raw_verdict, str):
         val = raw_verdict.strip().lower()
         if val in ("positif", "positive", "oui", "yes", "ja"):
             return "positif"
-        if val in ("negatif", "négatif", "negative", "non", "no", "nein"):
-            return "negatif"
 
     return "negatif"
 
@@ -562,9 +591,11 @@ def _call_groq_single_key(
         'Utilise "positif" UNIQUEMENT pour une convocation ou invitation explicite à un entretien '
         '("Einladung zum Vorstellungsgespräch", "Vorstellungsgespräch", "Bewerbungsgespräch", "entretien", '
         '"interview"). '
-        'Utilise "negatif" pour tout refus ("Absage", "nicht in die engere Auswahl", places complètes/pourvues, "leider"), '
-        'tout accusé de réception ("Eingangsbestätigung", confirmation de réception), toute réponse automatique ou absence '
-        '("Automatische Antwort", "Abwesenheit", "out of office"), toute simple redirection vers un portail / liste de documents '
+        'Utilise "negatif" pour tout refus ("Absage", "nicht in die engere Auswahl", places complètes/pourvues, '
+        'recrutement déjà terminé/clos, "leider"), '
+        'tout accusé de réception ("Eingangsbestätigung", confirmation de réception, examen ultérieur), '
+        'toute réponse automatique ou absence ("Automatische Antwort", "Abwesenheit", "out of office"), '
+        'toute simple redirection vers un portail / liste de documents '
         'ou toute information générale / publicité / newsletter.\n'
         '- "category" : une valeur parmi "entretien", "info_demandee", "accuse_reception", "refus", "autre". '
         'Utilise "entretien" UNIQUEMENT s\'il y a une invitation ou mention explicite d\'entretien / Vorstellungsgespräch / interview '
