@@ -390,7 +390,6 @@ def _clean_text(text: str) -> str:
     t = t.replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss")
     return re.sub(r"\s+", " ", t).strip()
 
-
 def classify_verdict_simple(
     subject: str,
     body_text: str,
@@ -398,6 +397,28 @@ def classify_verdict_simple(
 ) -> str:
     """Retourne uniquement 'positif', 'negatif' ou 'neutre'."""
     txt = _clean_text(f"{subject}\n{body_text}\n{attachments_summary}")
+
+    negatif_patterns = (
+        r"\babsage\b",
+        r"absag",
+        r"nicht in die engere auswahl",
+        r"nicht beruecksichtigen",
+        r"keinen .*(platz|ausbildungsplatz).*(anbieten|zur verfuegung)",
+        r"aus internen gruenden",
+        r"zu meinem bedauern",
+        r"begrenzte anzahl .* schueler",
+        r"bereits (ausgelastet|abgeschlossen|beendet|vergeben|besetzt)",
+        r"plaetze .* (voll|belegt|besetzt|vergeben)",
+        r"alle ausbildungsplaetze .* vergeben",
+        r"uns fuer andere .* entschieden",
+        r"andere interessenten",
+        r"leider muessen wir",
+        r"leider koennen wir",
+        r"\brefus\b",
+        r"nous ne pouvons malheureusement pas",
+    )
+    if any(re.search(p, txt) for p in negatif_patterns):
+        return "negatif"
 
     positif_patterns = (
         r"vorstellungsgespraech",
@@ -408,32 +429,9 @@ def classify_verdict_simple(
         r"\bentretien\b",
         r"\binterview\b",
     )
-    has_interview = any(re.search(p, txt) for p in positif_patterns)
-
-    negatif_patterns = (
-        r"\babsage\b",
-        r"muss(en)? ihnen .* absag",
-        r"nicht in die engere auswahl",
-        r"nicht beruecksichtigen",
-        r"keinen (ausbildungs)?platz .* anbieten",
-        r"aus internen gruenden",
-        r"zu meinem bedauern",
-        r"begrenzte anzahl .* schueler",
-        r"bereits ausgelastet",
-        r"plaetze .* (voll|belegt|besetzt|vergeben)",
-        r"alle ausbildungsplaetze .* vergeben",
-        r"uns fuer andere .* entschieden",
-        r"andere interessenten",
-        r"bereits (abgeschlossen|beendet|vergeben)",
-        r"\brefus\b",
-        r"nous ne pouvons malheureusement pas",
-    )
-    has_refusal = any(re.search(p, txt) for p in negatif_patterns)
-
-    if has_refusal:
-        return "negatif"
-    if has_interview:
+    if any(re.search(p, txt) for p in positif_patterns):
         return "positif"
+
     return "neutre"
 
 
