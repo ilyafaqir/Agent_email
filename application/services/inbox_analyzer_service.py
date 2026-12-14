@@ -31,33 +31,33 @@ VALID_CATEGORIES = (
 )
 
 CATEGORY_LABELS: dict[str, str] = {
-    "entretien": "Entretien / Positif",
-    "info_demandee": "Demande d'infos",
-    "accuse_reception": "Accusé de réception",
-    "refus": "Refus",
-    "autre": "Autre",
+    "entretien": "Vorstellungsgespräch / Positiv",
+    "info_demandee": "Rückfrage / Infos",
+    "accuse_reception": "Eingangsbestätigung",
+    "refus": "Absage",
+    "autre": "Sonstiges",
 }
 
 VALID_PERIODS = ("today", "yesterday", "since_date", "all")
 
 PERIOD_LABELS: dict[str, str] = {
-    "today": "Depuis aujourd'hui",
-    "yesterday": "Depuis hier",
-    "since_date": "Depuis une date précise",
-    "all": "Tous les e-mails",
+    "today": "Seit heute",
+    "yesterday": "Seit gestern",
+    "since_date": "Ab einem bestimmten Datum",
+    "all": "Alle E-Mails",
 }
 
 
 class InboxSyncError(Exception):
-    """Erreur levée lors de la connexion ou de la lecture de la boîte IMAP."""
+    """Fehler bei der IMAP-Verbindung oder beim Lesen des Posteingangs."""
 
 
 class GroqAnalysisError(Exception):
-    """Erreur levée lors de l'analyse d'un message par l'API Groq."""
+    """Fehler bei der Nachrichtenanalyse über die Groq-API."""
 
 
 def parse_api_keys_txt(raw_content: bytes | str) -> list[str]:
-    """Extrait les clés API (une par ligne) depuis un fichier .txt."""
+    """Extrahiert API-Schlüssel (einen pro Zeile) aus einer .txt-Datei."""
     if isinstance(raw_content, bytes):
         text = raw_content.decode("utf-8-sig", errors="replace")
     else:
@@ -76,17 +76,17 @@ def parse_api_keys_txt(raw_content: bytes | str) -> list[str]:
 
 
 def replace_groq_keys_from_txt(raw_content: bytes | str) -> int:
-    """Remplace le pool de clés Groq en base par celles issues du fichier .txt."""
+    """Ersetzt den Groq-Schlüsselpool in der Datenbank durch die Einträge aus der .txt-Datei."""
     keys = parse_api_keys_txt(raw_content)
     if not keys:
-        raise ValueError("Aucune clé API valide trouvée dans le fichier .txt.")
+        raise ValueError("Kein gültiger API-Schlüssel in der .txt-Datei gefunden.")
 
     GroqApiKey.query.delete()
     for idx, key_val in enumerate(keys):
         masked_tail = key_val[-4:] if len(key_val) >= 4 else key_val
         entry = GroqApiKey(
             encrypted_key=encrypt_password(key_val),
-            label=f"Clé #{idx + 1} (•••{masked_tail})",
+            label=f"Schlüssel #{idx + 1} (•••{masked_tail})",
             position=idx,
             is_active=True,
         )
@@ -104,7 +104,7 @@ def replace_groq_keys_from_txt(raw_content: bytes | str) -> int:
 
 
 def clear_groq_keys() -> None:
-    """Supprime toutes les clés Groq importées et réinitialise l'index Round Robin."""
+    """Löscht alle importierten Groq-Schlüssel und setzt den Round-Robin-Index zurück."""
     GroqApiKey.query.delete()
     state = GroqRotationState.query.first()
     if state is not None:
@@ -113,7 +113,7 @@ def clear_groq_keys() -> None:
 
 
 def get_active_groq_keys_pool() -> list[str]:
-    """Retourne la liste ordonnée des clés API disponibles (fichier .txt importé ou fallback env)."""
+    """Gibt die geordnete Liste verfügbarer API-Schlüssel zurück (importierte .txt oder Env-Fallback)."""
     stored_rows = (
         GroqApiKey.query.filter_by(is_active=True)
         .order_by(GroqApiKey.position.asc(), GroqApiKey.id.asc())
@@ -136,7 +136,7 @@ def get_active_groq_keys_pool() -> list[str]:
 
 
 def get_rotation_status() -> dict[str, Any]:
-    """Retourne l'état actuel du pool de clés et de l'index Round Robin."""
+    """Gibt den aktuellen Status des Schlüsselpools und des Round-Robin-Index zurück."""
     rows = (
         GroqApiKey.query.filter_by(is_active=True)
         .order_by(GroqApiKey.position.asc(), GroqApiKey.id.asc())
@@ -223,13 +223,13 @@ def _extract_body_and_attachments(msg: email.message.Message) -> tuple[str, str]
             is_attachment = "attachment" in disposition or bool(filename)
             if is_attachment:
                 size_kb = round(len(payload) / 1024, 1) if isinstance(payload, bytes) else 0.0
-                note = f"{filename or 'piece_jointe'} ({content_type}, {size_kb} Ko)"
+                note = f"{filename or 'anhang'} ({content_type}, {size_kb} KB)"
                 if (content_type == "application/pdf" or filename.lower().endswith(".pdf")) and isinstance(
                     payload, bytes
                 ):
                     extracted = _extract_pdf_text(payload)
                     if extracted:
-                        note += f" — Extrait : {extracted}"
+                        note += f" — Auszug: {extracted}"
                 attachment_notes.append(note)
                 continue
 
@@ -300,8 +300,8 @@ def fetch_inbox_messages_for_period(
     timeout: int = 25,
 ) -> list[dict[str, Any]]:
     """
-    Récupère les e-mails de la boîte de réception (INBOX uniquement, jamais Spam)
-    selon la période demandée, sans modifier ni supprimer les messages originaux.
+    Ruft E-Mails ausschließlich aus INBOX (niemals Spam) für den gewählten Zeitraum ab,
+    ohne Originalnachrichten zu verändern oder zu löschen.
     """
     safe_limit = max(1, min(max_messages, 500))
     messages: list[dict[str, Any]] = []
@@ -311,10 +311,9 @@ def fetch_inbox_messages_for_period(
         client = imaplib.IMAP4_SSL(imap_host, imap_port, timeout=timeout)
         client.login(gmail_address.strip(), app_password)
 
-        # Sélection stricte de INBOX en lecture seule (aucun accès au dossier Spam)
         status, _ = client.select("INBOX", readonly=True)
         if status != "OK":
-            raise InboxSyncError("Impossible d'ouvrir le dossier INBOX.")
+            raise InboxSyncError("Der Ordner INBOX konnte nicht geöffnet werden.")
 
         criteria = _build_imap_search_criteria(period, cutoff_utc)
         status, search_data = client.search(None, *criteria)
@@ -345,7 +344,6 @@ def fetch_inbox_messages_for_period(
             parsed_msg = email.message_from_bytes(raw_bytes)
             received_at = _parse_received_at(parsed_msg.get("Date"))
 
-            # Filtrage horaire précis si une borne temporelle est définie
             if period != "all" and cutoff_utc is not None and received_at is not None:
                 if received_at < cutoff_utc:
                     continue
@@ -357,8 +355,8 @@ def fetch_inbox_messages_for_period(
             messages.append(
                 {
                     "uid": uid,
-                    "sender_email": sender or "Expéditeur inconnu",
-                    "subject": subject or "(Sans objet)",
+                    "sender_email": sender or "Unbekannter Absender",
+                    "subject": subject or "(Kein Betreff)",
                     "received_at": received_at,
                     "body_text": body_text[:4000],
                     "attachments_summary": attachments_summary[:1000],
@@ -367,9 +365,9 @@ def fetch_inbox_messages_for_period(
     except InboxSyncError:
         raise
     except imaplib.IMAP4.error as exc:
-        raise InboxSyncError(f"Échec d'authentification ou de commande IMAP : {exc}") from exc
+        raise InboxSyncError(f"IMAP-Authentifizierungs- oder Befehlsfehler: {exc}") from exc
     except OSError as exc:
-        raise InboxSyncError(f"Erreur réseau lors de la connexion IMAP : {exc}") from exc
+        raise InboxSyncError(f"Netzwerkfehler bei der IMAP-Verbindung: {exc}") from exc
     finally:
         if client is not None:
             try:
@@ -380,36 +378,62 @@ def fetch_inbox_messages_for_period(
     return messages
 
 
-def _normalize_category(raw_category: Any) -> str:
-    if not isinstance(raw_category, str):
-        return "autre"
-    normalized = raw_category.strip().lower()
-    aliases = {
-        "interview": "entretien",
-        "entretien_embauche": "entretien",
-        "positive": "entretien",
-        "info": "info_demandee",
-        "information": "info_demandee",
-        "question": "info_demandee",
-        "accusé_reception": "accuse_reception",
-        "accuse": "accuse_reception",
-        "auto_reply": "accuse_reception",
-        "rejection": "refus",
-        "rejected": "refus",
-    }
-    normalized = aliases.get(normalized, normalized)
-    return normalized if normalized in VALID_CATEGORIES else "autre"
+def _detect_interview_intent(subject: str, body_text: str) -> bool:
+    haystack = f"{subject}\n{body_text}".lower()
+    patterns = (
+        r"\bvorstellungsgespräch\b",
+        r"\bbewerbungsgespräch\b",
+        r"\beinladung\s+(zum|zu\s+einem)\s+(vorstellungsgespräch|bewerbungsgespräch|gespräch|interview)\b",
+        r"\btermin\s+(für|zum)\s+(vorstellungsgespräch|bewerbungsgespräch|gespräch)\b",
+        r"\bentretien\b",
+        r"\binterview\b",
+        r"\bconvocation\b",
+    )
+    return any(re.search(pat, haystack, flags=re.IGNORECASE) for pat in patterns)
 
 
-def _normalize_verdict(raw_verdict: Any, category: str) -> str:
+def _normalize_category(raw_category: Any, subject: str = "", body_text: str = "") -> str:
+    if isinstance(raw_category, str):
+        normalized = raw_category.strip().lower()
+        aliases = {
+            "interview": "entretien",
+            "entretien_embauche": "entretien",
+            "vorstellungsgesprach": "entretien",
+            "vorstellungsgespräch": "entretien",
+            "positive": "entretien",
+            "info": "info_demandee",
+            "information": "info_demandee",
+            "question": "info_demandee",
+            "accusé_reception": "accuse_reception",
+            "accuse": "accuse_reception",
+            "auto_reply": "accuse_reception",
+            "rejection": "refus",
+            "rejected": "refus",
+        }
+        normalized = aliases.get(normalized, normalized)
+        if normalized in VALID_CATEGORIES:
+            return normalized
+
+    if _detect_interview_intent(subject, body_text):
+        return "entretien"
+
+    return "autre"
+
+
+def _normalize_verdict(raw_verdict: Any, category: str, subject: str = "", body_text: str = "") -> str:
+    if category == "entretien" or _detect_interview_intent(subject, body_text):
+        return "positif"
+
     if isinstance(raw_verdict, str):
         val = raw_verdict.strip().lower()
-        if val in ("positif", "positive", "oui", "yes"):
+        if val in ("positif", "positive", "oui", "yes", "ja"):
             return "positif"
-        if val in ("negatif", "négatif", "negative", "non", "no"):
+        if val in ("negatif", "négatif", "negative", "non", "no", "nein"):
             return "negatif"
+
     if category in ("entretien", "info_demandee"):
         return "positif"
+
     return "negatif"
 
 
@@ -422,31 +446,35 @@ def _call_groq_single_key(
     attachments_summary: str = "",
 ) -> dict[str, str]:
     system_prompt = (
-        "Tu es un assistant spécialisé dans le tri de réponses à des candidatures "
-        "(Allemagne, France, international). Analyse l'e-mail et ses éventuelles pièces jointes, "
-        "puis réponds UNIQUEMENT avec un objet JSON valide contenant exactement ces 4 clés :\n"
-        '- "verdict": "positif" si le message présente une opportunité, un intérêt, une invitation '
-        'à entretien ou une demande d\'information utile ; "negatif" si c\'est un refus, '
-        'une publicité, du spam/newsletter ou sans intérêt.\n'
-        '- "category": une valeur parmi "entretien", "info_demandee", "accuse_reception", "refus", "autre".\n'
-        '- "summary": résumé clair et concis en français (1 à 2 phrases max).\n'
-        '- "suggested_reply": proposition de réponse polie dans la même langue que l\'e-mail (ou "" si inutile).'
+        "Du bist ein Assistent für die Sortierung von Antworten auf Bewerbungen, "
+        "Ausbildungen und Stellenangebote (Deutschland, Frankreich, international). "
+        "Analysiere die E-Mail (auf Deutsch, Französisch, Englisch usw.) sowie eventuelle Anhänge "
+        "und antworte AUSSCHLIESSLICH mit einem gültigen JSON-Objekt mit genau diesen 4 Schlüsseln:\n"
+        '- "verdict": "positif", wenn die Nachricht eine Chance, Interesse, eine Einladung zu einem '
+        'Vorstellungsgespräch (z. B. "Einladung zum Vorstellungsgespräch", "Vorstellungsgespräch", '
+        '"Bewerbungsgespräch", "entretien", "interview", "Termin") oder eine hilfreiche Rückfrage enthält; '
+        '"negatif", wenn es eine Absage ("Absage", "leider müssen wir Ihnen mitteilen"), Werbung, '
+        'Spam/Newsletter oder irrelevant ist.\n'
+        '- "category": ein Wert aus "entretien", "info_demandee", "accuse_reception", "refus", "autre". '
+        'Verwende "entretien" für jede Einladung oder Erwähnung eines Vorstellungsgesprächs/Interviews.\n'
+        '- "summary": klare, knappe Zusammenfassung auf Deutsch (maximal 1 bis 2 Sätze).\n'
+        '- "suggested_reply": höflicher Antwortentwurf in derselben Sprache wie die E-Mail (oder "" falls nicht nötig).'
     )
 
     attachment_block = (
-        f"\nPièces jointes : {attachments_summary[:800]}" if attachments_summary else ""
+        f"\nAnhänge: {attachments_summary[:800]}" if attachments_summary else ""
     )
     user_prompt = (
-        f"Expéditeur : {sender_email}\n"
-        f"Objet : {subject}{attachment_block}\n"
-        f"Contenu :\n{body_text[:2600] if body_text else '(Contenu vide)'}"
+        f"Absender: {sender_email}\n"
+        f"Betreff: {subject}{attachment_block}\n"
+        f"Inhalt:\n{body_text[:2600] if body_text else '(Kein Inhalt)'}"
     )
 
     try:
         client = Groq(api_key=api_key)
         response = client.chat.completions.create(
             model=model,
-            temperature=0.2,
+            temperature=0.1,
             max_tokens=600,
             response_format={"type": "json_object"},
             messages=[
@@ -457,17 +485,19 @@ def _call_groq_single_key(
         content = (response.choices[0].message.content or "").strip()
         payload = json.loads(content)
         if not isinstance(payload, dict):
-            raise GroqAnalysisError("La réponse JSON de Groq n'est pas un objet.")
+            raise GroqAnalysisError("Die JSON-Antwort von Groq ist kein Objekt.")
     except GroqAnalysisError:
         raise
     except json.JSONDecodeError as exc:
-        raise GroqAnalysisError(f"Réponse JSON invalide retournée par Groq : {exc}") from exc
+        raise GroqAnalysisError(f"Ungültige JSON-Antwort von Groq: {exc}") from exc
     except Exception as exc:
-        raise GroqAnalysisError(f"Erreur lors de l'appel à l'API Groq : {exc}") from exc
+        raise GroqAnalysisError(f"Fehler beim Aufruf der Groq-API: {exc}") from exc
 
-    category = _normalize_category(payload.get("category"))
-    verdict = _normalize_verdict(payload.get("verdict"), category)
-    summary = str(payload.get("summary") or "").strip() or "E-mail analysé."
+    category = _normalize_category(payload.get("category"), subject=subject, body_text=body_text)
+    verdict = _normalize_verdict(
+        payload.get("verdict"), category=category, subject=subject, body_text=body_text
+    )
+    summary = str(payload.get("summary") or "").strip() or "E-Mail analysiert."
     suggested_reply = str(payload.get("suggested_reply") or "").strip()
 
     return {
@@ -488,11 +518,11 @@ def analyze_email_round_robin(
     model: str | None = None,
 ) -> tuple[dict[str, str], int, str]:
     """
-    Analyse UN e-mail avec la clé suivante selon l'ordre Round Robin.
-    Retourne : (résultat, nouvel_index_persistant, étiquette_clé_utilisée).
+    Analysiert EINE E-Mail mit dem nächsten Schlüssel gemäß Round-Robin-Reihenfolge.
+    Gibt zurück: (Ergebnis, neuer_persistenter_Index, Bezeichnung_des_verwendeten_Schlüssels).
     """
     if not keys_pool:
-        raise GroqAnalysisError("Aucune clé API Groq disponible (importez un fichier .txt).")
+        raise GroqAnalysisError("Kein Groq-API-Schlüssel verfügbar (bitte eine .txt-Datei importieren).")
 
     resolved_model = (
         model or os.environ.get("GROQ_MODEL") or "llama-3.3-70b-versatile"
@@ -505,7 +535,7 @@ def analyze_email_round_robin(
     for offset in range(pool_len):
         idx = (start_idx + offset) % pool_len
         key = keys_pool[idx]
-        key_label = f"Clé #{idx + 1}"
+        key_label = f"Schlüssel #{idx + 1}"
         try:
             result = _call_groq_single_key(
                 api_key=key,
@@ -522,4 +552,4 @@ def analyze_email_round_robin(
             continue
 
     next_idx = (start_idx + 1) % pool_len
-    raise GroqAnalysisError(str(last_error) if last_error else "Échec d'analyse Groq.")
+    raise GroqAnalysisError(str(last_error) if last_error else "Groq-Analyse fehlgeschlagen.")
