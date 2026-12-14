@@ -432,21 +432,21 @@ def _detect_interview_intent(
     body_text: str,
     attachments_summary: str = "",
 ) -> bool:
-    if _is_auto_reply_or_ack(subject, body_text, attachments_summary):
-        return False
+    haystack = f"{subject}\n{body_text}\n{attachments_summary}".lower()
+
     if _is_rejection_message(subject, body_text, attachments_summary):
         return False
 
-    haystack = f"{subject}\n{body_text}\n{attachments_summary}".lower()
-    patterns = (
+    strong_patterns = (
         r"\bvorstellungsgespräch\b",
+        r"\bvorstellungsgesprach\b",
         r"\bbewerbungsgespräch\b",
-        r"\beinladung\s+(zum|zu\s+einem)\s+(vorstellungsgespräch|bewerbungsgespräch|gespräch|interview)\b",
-        r"\btermin\s+(für|zum)\s+(vorstellungsgespräch|bewerbungsgespräch|gespräch|interview)\b",
+        r"\bbewerbungsgesprach\b",
         r"\bentretien\b",
         r"\binterview\b",
+        r"\beinladung\s+(zum|zu\s+einem|zur)\b",
     )
-    return any(re.search(pat, haystack, flags=re.IGNORECASE) for pat in patterns)
+    return any(re.search(pat, haystack, flags=re.IGNORECASE) for pat in strong_patterns)
 
 
 def _normalize_category(
@@ -455,14 +455,13 @@ def _normalize_category(
     body_text: str = "",
     attachments_summary: str = "",
 ) -> str:
-    if _is_auto_reply_or_ack(subject, body_text, attachments_summary) and not _detect_interview_intent(
-        subject, body_text, attachments_summary
-    ):
+    if _detect_interview_intent(subject, body_text, attachments_summary):
+        return "entretien"
+
+    if _is_auto_reply_or_ack(subject, body_text, attachments_summary):
         return "accuse_reception"
 
-    if _is_rejection_message(subject, body_text, attachments_summary) and not _detect_interview_intent(
-        subject, body_text, attachments_summary
-    ):
+    if _is_rejection_message(subject, body_text, attachments_summary):
         return "refus"
 
     if isinstance(raw_category, str):
@@ -484,14 +483,7 @@ def _normalize_category(
         }
         normalized = aliases.get(normalized, normalized)
         if normalized in VALID_CATEGORIES:
-            if normalized == "entretien" and not _detect_interview_intent(
-                subject, body_text, attachments_summary
-            ):
-                return "autre"
             return normalized
-
-    if _detect_interview_intent(subject, body_text, attachments_summary):
-        return "entretien"
 
     return "autre"
 
@@ -503,20 +495,18 @@ def _normalize_verdict(
     body_text: str = "",
     attachments_summary: str = "",
 ) -> str:
-    if category == "refus" or _is_rejection_message(subject, body_text, attachments_summary):
-        if not _detect_interview_intent(subject, body_text, attachments_summary):
-            return "negatif"
-
-    if category == "accuse_reception" or _is_auto_reply_or_ack(
-        subject, body_text, attachments_summary
-    ):
-        if not _detect_interview_intent(subject, body_text, attachments_summary):
-            return "negatif"
-
-    if category == "entretien" and _detect_interview_intent(
+    if category == "entretien" or _detect_interview_intent(
         subject, body_text, attachments_summary
     ):
         return "positif"
+
+    if category in ("refus", "accuse_reception"):
+        return "negatif"
+
+    if _is_rejection_message(subject, body_text, attachments_summary) or _is_auto_reply_or_ack(
+        subject, body_text, attachments_summary
+    ):
+        return "negatif"
 
     if isinstance(raw_verdict, str):
         val = raw_verdict.strip().lower()
