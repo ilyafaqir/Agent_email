@@ -5,6 +5,7 @@ from flask import (
     Blueprint,
     current_app,
     flash,
+    jsonify,
     redirect,
     render_template,
     request,
@@ -93,6 +94,51 @@ def _resolve_period_cutoff(period: str, custom_date_str: str | None) -> tuple[st
     return "all", None, PERIOD_LABELS["all"]
 
 
+def _compute_inbox_stats(selected_client_id: int | None, selected_category: str = "") -> dict:
+    positive_base_query = PositiveInboundEmail.query
+    if selected_client_id:
+        positive_base_query = positive_base_query.filter(
+            PositiveInboundEmail.client_id == selected_client_id
+        )
+
+    positive_filtered_query = positive_base_query
+    if selected_category:
+        positive_filtered_query = positive_filtered_query.filter(
+            PositiveInboundEmail.category == selected_category
+        )
+
+    positive_emails = (
+        positive_filtered_query.order_by(
+            PositiveInboundEmail.received_at.desc().nullslast(),
+            PositiveInboundEmail.processed_at.desc(),
+        )
+        .limit(100)
+        .all()
+    )
+
+    history_query = InboundEmail.query
+    if selected_client_id:
+        history_query = history_query.filter(InboundEmail.client_id == selected_client_id)
+
+    all_processed = history_query.all()
+    total_processed_count = len(all_processed)
+    total_positive_count = sum(1 for r in all_processed if r.verdict == "positif")
+    total_negative_count = sum(1 for r in all_processed if r.verdict == "negatif")
+
+    category_counts: dict[str, int] = {cat: 0 for cat in VALID_CATEGORIES}
+    for row in positive_base_query.all():
+        cat = row.category if row.category in category_counts else "autre"
+        category_counts[cat] += 1
+
+    return {
+        "positive_emails": positive_emails,
+        "total_processed_count": total_processed_count,
+        "total_positive_count": total_positive_count,
+        "total_negative_count": total_negative_count,
+        "category_counts": category_counts,
+    }
+
+
 @inbox_bp.route("/inbox")
 @login_required
 def list_inbox():
@@ -111,41 +157,8 @@ def list_inbox():
         selected_period, custom_start_date
     )
 
-    # Liste des résultats finaux : uniquement les e-mails classés POSITIFS
-    positive_query = PositiveInboundEmail.query
-    if selected_client_id:
-        positive_query = positive_query.filter(
-            PositiveInboundEmail.client_id == selected_client_id
-        )
-    if selected_category:
-        positive_query = positive_query.filter(
-            PositiveInboundEmail.category == selected_category
-        )
-
-    positive_emails = (
-        positive_query.order_by(
-            PositiveInboundEmail.received_at.desc().nullslast(),
-            PositiveInboundEmail.processed_at.desc(),
-        )
-        .limit(100)
-        .all()
-    )
-
-    # Statistiques globales mémorisées (historique permanent sans doublon)
-    history_query = InboundEmail.query
-    if selected_client_id:
-        history_query = history_query.filter(InboundEmail.client_id == selected_client_id)
-
-    all_processed = history_query.all()
-    total_processed_count = len(all_processed)
-    total_positive_count = sum(1 for r in all_processed if r.verdict == "positif")
-    total_negative_count = sum(1 for r in all_processed if r.verdict == "negatif")
-
-    category_counts: dict[str, int] = {cat: 0 for cat in VALID_CATEGORIES}
-    for row in positive_query.all():
-        cat = row.category if row.category in category_counts else "autre"
-        category_counts[cat] += 1
-
+    stats = _compute_inbox_stats(selected_client_id, selected_category)
+    positive_emails = stats["positive_emails"]
     rotation_status = get_rotation_status()
 
     return render_template(
@@ -160,11 +173,31 @@ def list_inbox():
         custom_start_date=custom_start_date,
         period_labels=PERIOD_LABELS,
         category_labels=CATEGORY_LABELS,
-        category_counts=category_counts,
-        total_processed_count=total_processed_count,
-        total_positive_count=total_positive_count,
-        total_negative_count=total_negative_count,
+        category_counts=stats["category_counts"],
+        total_processed_count=stats["total_processed_count"],
+        total_positive_count=stats["total_positive_count"],
+        total_negative_count=stats["total_negative_count"],
         rotation_status=rotation_status,
+    )
+
+
+@inbox_bp.route("/inbox/stats")
+@login_required
+def inbox_stats_json():
+    selected_client_id = request.args.get("client_id", type=int)
+    selected_category = request.args.get("category", "").strip().lower()
+    if selected_category not in VALID_CATEGORIES:
+        selected_category = ""
+
+    stats = _compute_inbox_stats(selected_client_id, selected_category)
+    return jsonify(
+        {
+            "total_processed_count": stats["total_processed_count"],
+            "total_positive_count": stats["total_positive_count"],
+            "total_negative_count": stats["total_negative_count"],
+            "category_counts": stats["category_counts"],
+            "filtered_positive_count": len(stats["positive_emails"]),
+        }
     )
 
 
@@ -397,7 +430,9 @@ def sync_and_analyze():
         else:
             negative_count += 1
 
-    state.next_index = current_idx % len(keys_pool)
+        state.next_index = current_idx % len(keys_pool)
+        db.session.commit()
+
     db.session.commit()
 
     summary_msg = (

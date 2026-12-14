@@ -68,6 +68,70 @@
   </div>
 </div>
 
+<!-- Statistiques globales en temps réel (visibles dès l'ouverture et mises à jour pendant l'analyse) -->
+<div class="card mb-4 border-primary-subtle">
+  <div class="card-header bg-white fw-semibold d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <span><i class="bi bi-bar-chart-line me-2 text-primary"></i>Statistiques de la boîte de réception</span>
+    <span class="small d-flex align-items-center gap-2">
+      <span id="liveSyncStatus" class="badge bg-secondary-subtle text-dark border d-none">
+        <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+        Analyse en cours — mise à jour en direct…
+      </span>
+      <span class="text-muted" id="statsLastUpdated">À jour</span>
+    </span>
+  </div>
+  <div class="card-body">
+    <div class="row g-3 text-center">
+      <div class="col-md-4">
+        <div class="bg-light border rounded-3 p-3 h-100">
+          <div class="text-muted small fw-semibold text-uppercase">Déjà traités (historique)</div>
+          <div class="fw-bold fs-3 text-dark mt-1" id="statProcessedCount">{{ total_processed_count }}</div>
+          <div class="text-muted small mt-1">Aucun doublon réanalysé</div>
+        </div>
+      </div>
+      <div class="col-md-4">
+        <div class="bg-success-subtle border border-success-subtle rounded-3 p-3 h-100">
+          <div class="text-success small fw-semibold text-uppercase">E-mails POSITIFS conservés</div>
+          <div class="fw-bold fs-3 text-success mt-1" id="statPositiveCount">{{ total_positive_count }}</div>
+          <div class="text-success-emphasis small mt-1">Leads & réponses exploitables</div>
+        </div>
+      </div>
+      <div class="col-md-4">
+        <div class="bg-danger-subtle border border-danger-subtle rounded-3 p-3 h-100">
+          <div class="text-danger small fw-semibold text-uppercase">E-mails NÉGATIFS</div>
+          <div class="fw-bold fs-3 text-danger mt-1" id="statNegativeCount">{{ total_negative_count }}</div>
+          <div class="text-danger-emphasis small mt-1">Exclus de la liste positive</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="d-flex flex-wrap gap-2 mt-3 pt-3 border-top small align-items-center">
+      <span class="text-muted fw-semibold me-1">Par catégorie :</span>
+      <a
+        href="{{ url_for('inbox.list_inbox', client_id=selected_client_id, period=selected_period, start_date=custom_start_date) }}"
+        class="badge text-decoration-none {% if not selected_category %}bg-dark{% else %}bg-light text-dark border{% endif %}"
+      >
+        Tous les positifs (<span id="catCountAll">{{ category_counts.values()|sum }}</span>)
+      </a>
+      {% for cat_key, cat_label in category_labels.items() %}
+        {% set badge_class = {
+          'entretien': 'bg-success',
+          'info_demandee': 'bg-primary',
+          'accuse_reception': 'bg-info text-dark',
+          'refus': 'bg-danger',
+          'autre': 'bg-secondary'
+        }.get(cat_key, 'bg-secondary') %}
+        <a
+          href="{{ url_for('inbox.list_inbox', client_id=selected_client_id, category=cat_key, period=selected_period, start_date=custom_start_date) }}"
+          class="badge text-decoration-none {% if selected_category == cat_key %}{{ badge_class }}{% else %}bg-light text-dark border{% endif %}"
+        >
+          {{ cat_label }} (<span id="catCount_{{ cat_key }}">{{ category_counts.get(cat_key, 0) }}</span>)
+        </a>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
 <!-- Choix de la période, synchronisation INBOX et filtrage des résultats POSITIFS -->
 <div class="card mb-4">
   <div class="card-body">
@@ -84,7 +148,13 @@
 
     <div class="row g-3 align-items-end">
       <div class="col-xl-7">
-        <form method="post" action="{{ url_for('inbox.sync_and_analyze') }}" class="row g-2 align-items-end">
+        <form
+          id="syncAnalyzeForm"
+          method="post"
+          action="{{ url_for('inbox.sync_and_analyze') }}"
+          data-stats-url="{{ url_for('inbox.inbox_stats_json') }}"
+          class="row g-2 align-items-end"
+        >
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
           <div class="col-sm-4">
             <label for="syncClientSelect" class="form-label small fw-semibold mb-1">
@@ -131,6 +201,7 @@
           <div class="col-12 mt-2">
             <button
               type="submit"
+              id="syncSubmitBtn"
               class="btn btn-primary btn-sm"
               {% if not clients or not rotation_status.has_any_key %}disabled{% endif %}
             >
@@ -177,52 +248,6 @@
         </form>
       </div>
     </div>
-
-    <!-- Compteurs permanents mémorisés -->
-    <div class="row g-2 mt-3 pt-3 border-top small text-center">
-      <div class="col-sm-4">
-        <div class="bg-light border rounded p-2">
-          <div class="text-muted">Déjà traités (historique permanent)</div>
-          <div class="fw-bold fs-6 text-dark">{{ total_processed_count }}</div>
-        </div>
-      </div>
-      <div class="col-sm-4">
-        <div class="bg-success-subtle border border-success-subtle rounded p-2">
-          <div class="text-success">E-mails POSITIFS conservés</div>
-          <div class="fw-bold fs-6 text-success">{{ total_positive_count }}</div>
-        </div>
-      </div>
-      <div class="col-sm-4">
-        <div class="bg-light border rounded p-2">
-          <div class="text-muted">E-mails NÉGATIFS (exclus des positifs)</div>
-          <div class="fw-bold fs-6 text-danger">{{ total_negative_count }}</div>
-        </div>
-      </div>
-    </div>
-
-    <div class="d-flex flex-wrap gap-2 mt-3 small">
-      <a
-        href="{{ url_for('inbox.list_inbox', client_id=selected_client_id, period=selected_period, start_date=custom_start_date) }}"
-        class="badge text-decoration-none {% if not selected_category %}bg-dark{% else %}bg-light text-dark border{% endif %}"
-      >
-        Tous les positifs ({{ category_counts.values()|sum }})
-      </a>
-      {% for cat_key, cat_label in category_labels.items() %}
-        {% set badge_class = {
-          'entretien': 'bg-success',
-          'info_demandee': 'bg-primary',
-          'accuse_reception': 'bg-info text-dark',
-          'refus': 'bg-danger',
-          'autre': 'bg-secondary'
-        }.get(cat_key, 'bg-secondary') %}
-        <a
-          href="{{ url_for('inbox.list_inbox', client_id=selected_client_id, category=cat_key, period=selected_period, start_date=custom_start_date) }}"
-          class="badge text-decoration-none {% if selected_category == cat_key %}{{ badge_class }}{% else %}bg-light text-dark border{% endif %}"
-        >
-          {{ cat_label }} ({{ category_counts.get(cat_key, 0) }})
-        </a>
-      {% endfor %}
-    </div>
   </div>
 </div>
 
@@ -230,7 +255,7 @@
 <div class="card">
   <div class="card-header bg-white fw-semibold d-flex justify-content-between align-items-center">
     <span><i class="bi bi-star-fill me-2 text-success"></i>Résultats finaux — E-mails POSITIFS uniquement</span>
-    <span class="badge bg-success">{{ positive_emails|length }}</span>
+    <span class="badge bg-success" id="positiveListBadge">{{ positive_emails|length }}</span>
   </div>
   <div class="card-body p-0">
     {% if positive_emails %}
@@ -343,6 +368,11 @@ document.addEventListener("DOMContentLoaded", function () {
   const dateWrapper = document.getElementById("customStartDateWrapper");
   const dateInput = document.getElementById("syncStartDate");
   const periodBadge = document.getElementById("activePeriodBadge");
+  const clientSelect = document.getElementById("syncClientSelect");
+  const syncForm = document.getElementById("syncAnalyzeForm");
+  const syncBtn = document.getElementById("syncSubmitBtn");
+  const liveStatusBadge = document.getElementById("liveSyncStatus");
+  const statsLastUpdated = document.getElementById("statsLastUpdated");
 
   const periodLabelsMap = {
     today: "Depuis aujourd'hui",
@@ -366,13 +396,102 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   }
 
-  if (periodSelect) {
-    periodSelect.addEventListener("change", updatePeriodUI);
+  function applyStatsToDOM(data) {
+    if (!data) return;
+    const procEl = document.getElementById("statProcessedCount");
+    const posEl = document.getElementById("statPositiveCount");
+    const negEl = document.getElementById("statNegativeCount");
+    const allCatEl = document.getElementById("catCountAll");
+
+    if (procEl && typeof data.total_processed_count === "number") {
+      procEl.textContent = data.total_processed_count;
+    }
+    if (posEl && typeof data.total_positive_count === "number") {
+      posEl.textContent = data.total_positive_count;
+    }
+    if (negEl && typeof data.total_negative_count === "number") {
+      negEl.textContent = data.total_negative_count;
+    }
+    if (data.category_counts && typeof data.category_counts === "object") {
+      let sum = 0;
+      Object.entries(data.category_counts).forEach(([catKey, count]) => {
+        const num = Number(count) || 0;
+        sum += num;
+        const el = document.getElementById("catCount_" + catKey);
+        if (el) el.textContent = num;
+      });
+      if (allCatEl) allCatEl.textContent = sum;
+    }
+    if (statsLastUpdated) {
+      const now = new Date();
+      statsLastUpdated.textContent = "Mis à jour à " + now.toLocaleTimeString();
+    }
   }
-  if (dateInput) {
-    dateInput.addEventListener("change", updatePeriodUI);
+
+  async function refreshStatsFromServer() {
+    if (!syncForm) return;
+    const statsUrl = syncForm.dataset.statsUrl;
+    if (!statsUrl) return;
+
+    const params = new URLSearchParams();
+    if (clientSelect && clientSelect.value) {
+      params.set("client_id", clientSelect.value);
+    }
+    const currentCat = "{{ selected_category|e }}";
+    if (currentCat) {
+      params.set("category", currentCat);
+    }
+
+    try {
+      const resp = await fetch(statsUrl + "?" + params.toString(), {
+        headers: { "X-Requested-With": "XMLHttpRequest" }
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        applyStatsToDOM(data);
+      }
+    } catch (err) {
+      // Ignorer les erreurs réseau ponctuelles pendant le polling
+    }
   }
+
+  if (periodSelect) periodSelect.addEventListener("change", updatePeriodUI);
+  if (dateInput) dateInput.addEventListener("change", updatePeriodUI);
   updatePeriodUI();
+
+  if (clientSelect) {
+    clientSelect.addEventListener("change", refreshStatsFromServer);
+  }
+
+  if (syncForm) {
+    syncForm.addEventListener("submit", async function (e) {
+      e.preventDefault();
+      if (syncBtn) {
+        syncBtn.disabled = true;
+        syncBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Analyse en cours…';
+      }
+      if (liveStatusBadge) {
+        liveStatusBadge.classList.remove("d-none");
+      }
+
+      const pollTimer = setInterval(refreshStatsFromServer, 1500);
+
+      try {
+        const formData = new FormData(syncForm);
+        const resp = await fetch(syncForm.action, {
+          method: "POST",
+          body: formData,
+          redirect: "follow"
+        });
+        clearInterval(pollTimer);
+        await refreshStatsFromServer();
+        window.location.href = resp.url || window.location.href;
+      } catch (err) {
+        clearInterval(pollTimer);
+        syncForm.submit();
+      }
+    });
+  }
 
   document.querySelectorAll(".js-copy-reply").forEach((btn) => {
     btn.addEventListener("click", async function () {
